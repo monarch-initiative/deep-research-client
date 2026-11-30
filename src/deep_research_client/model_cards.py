@@ -1251,7 +1251,7 @@ def create_unsloth_model_cards() -> ProviderModelCards:
             "Comparing open models on the same question",
         ],
         limitations=[
-            "Requires a running Unsloth Studio with a chat model loaded and tools enabled",
+            "Requires a running Unsloth Studio with a chat model loaded and Studio's own tools enabled",
             "Report quality depends on the loaded model; tested with one (Gemma 4 E4B, Q4 GGUF), "
             "which cites few sources",
             "The report's model field names the Studio model that ran, not this card",

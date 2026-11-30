@@ -1,9 +1,9 @@
 """Tests for the Unsloth Studio provider.
 
 The parsing tests run on ``tests/input/unsloth_research_run.json``: a real
-``GET /api/chat/research-runs/{id}`` response from Studio v0.1.924-beta (unsloth 2026.11.11) (Gemma 4
-E4B), with its IDs replaced, its report cut to the opening sections, and each
-step's result reduced to what was done. The run collected twelve pages and its
+``GET /api/chat/research-runs/{id}`` response from Studio v0.1.924-beta
+(unsloth 2026.11.11) running Gemma 4 E4B, with its IDs replaced, its report
+cut to the opening sections, and each step's result reduced to what was done. The run collected twelve pages and its
 kept text links to three of them.
 
 The live tests are marked ``integration`` and need a running Studio with a

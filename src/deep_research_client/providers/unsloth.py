@@ -881,7 +881,9 @@ class UnslothProvider(ResearchProvider):
         """
         try:
             async with asyncio.timeout(UNSLOTH_VERSION_LOOKUP_TIMEOUT):
-                health = await self._call(client, "GET", "/api/health")
+                health = await self._call(
+                    client, "GET", "/api/health", grace=UNSLOTH_VERSION_LOOKUP_TIMEOUT,
+                )
         except (ProviderError, TimeoutError) as error:
             reason = str(error) or f"no answer within {UNSLOTH_VERSION_LOOKUP_TIMEOUT} s"
             logger.warning(f"Could not read Unsloth Studio's version; the report will not record it: {reason}")

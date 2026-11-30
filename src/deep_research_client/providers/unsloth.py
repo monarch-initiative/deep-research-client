@@ -41,6 +41,7 @@ docs/reference/providers.md.
 
 import asyncio
 from datetime import datetime
+import ipaddress
 import logging
 import re
 import time
@@ -125,8 +126,6 @@ _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 _UNLINKED_LABEL = re.compile(r"(?<![\[!])\[([^\[\]]+)\](?![(\[:])")
 #: Fenced blocks and inline code spans, whose text is shown as written.
 _CODE = re.compile(r"(```.*?```|`[^`\n]+`)", re.DOTALL)
-#: An address in 127.0.0.0/8. A hostname that merely starts with "127." is not one.
-_LOOPBACK_IPV4 = re.compile(r"127(\.\d{1,3}){3}")
 _PMC_ID = re.compile(r"PMC\d+")
 _TYPOGRAPHIC_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
 
@@ -266,6 +265,18 @@ def studio_root(base_url: Optional[str]) -> str:
     return (base_url or UNSLOTH_DEFAULT_BASE_URL).rstrip("/").removesuffix("/v1")
 
 
+def _is_this_machine(host: str) -> bool:
+    """Say whether a URL's host is this machine: ``localhost`` or a loopback address."""
+    if host == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:  # a hostname, which is another machine as far as can be told here
+        return False
+    # An IPv4 address written inside an IPv6 one (::ffff:127.0.0.1) is judged as the IPv4 address.
+    return (getattr(address, "ipv4_mapped", None) or address).is_loopback
+
+
 def sends_key_unencrypted(root: str) -> bool:
     """Say whether the API key would cross a network in the clear.
 
@@ -278,11 +289,17 @@ def sends_key_unencrypted(root: str) -> bool:
     [False, False, False, False]
     >>> [sends_key_unencrypted(url) for url in ("http://studio.lan:9000", "http://127.example.com")]
     [True, True]
+
+    Every way of writing the loopback address counts as this machine:
+
+    >>> [sends_key_unencrypted(f"http://{host}:8888") for host in
+    ...  ("127.0.0.53", "[0:0:0:0:0:0:0:1]", "[::ffff:127.0.0.1]")]
+    [False, False, False]
+    >>> sends_key_unencrypted("http://127.999.0.1:8888")
+    True
     """
     parts = urlsplit(root)
-    host = parts.hostname or ""
-    on_this_machine = host in ("localhost", "::1") or bool(_LOOPBACK_IPV4.fullmatch(host))
-    return parts.scheme == "http" and not on_this_machine
+    return parts.scheme == "http" and not _is_this_machine(parts.hostname or "")
 
 
 def loaded_chat_models(models: list[dict[str, Any]]) -> list[dict[str, Any]]:

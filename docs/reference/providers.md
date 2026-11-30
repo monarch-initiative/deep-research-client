@@ -1581,7 +1581,7 @@ beyond the address. What differs between setups:
 **Tested with one model.** Everything here was developed and run against
 `unsloth/gemma-4-E4B-it-qat-GGUF` (Gemma 4 E4B, quantization `UD-Q4_K_XL`,
 128k context) on llama.cpp, in Studio `v0.1.924-beta` (unsloth 2026.11.11),
-on an 8 GB laptop GPU. That is a few dozen runs on biomedical questions.
+on an 8 GB laptop GPU. That is roughly two dozen runs on biomedical questions.
 Other local chat models should work, since the provider only passes Studio
 the ID of whatever is loaded, but none has been tried. A report's header
 records the model and quantization that wrote it, so results from different

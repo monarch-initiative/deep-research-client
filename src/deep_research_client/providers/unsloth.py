@@ -101,6 +101,8 @@ UNSLOTH_BUSY_GRACE = 300
 #: is busy; on WSL with mirrored networking a closed port times out instead
 #: of refusing. Long enough to ride out one stray connection timeout.
 UNSLOTH_FIRST_CONTACT_GRACE = 20
+#: Seconds allowed for reading Studio's version, which a run can do without.
+UNSLOTH_VERSION_LOOKUP_TIMEOUT = 5
 #: Seconds to pause before retrying a request. A timeout spaces retries out by
 #: itself, but a reset or dropped connection fails at once, and without a
 #: pause the retries would run back to back for the whole grace.
@@ -869,13 +871,20 @@ class UnslothProvider(ResearchProvider):
         failure here is logged and the versions are left off the report,
         rather than stopping a run that would otherwise succeed.
 
+        For the same reason it gets only a few seconds. Studio has just
+        answered the model lookup, so a slow answer here is not worth holding
+        up the research for, and the wait would count against the run's
+        timeout.
+
         Returns:
             The health payload, or an empty dict when it could not be read
         """
         try:
-            health = await self._call(client, "GET", "/api/health", grace=UNSLOTH_FIRST_CONTACT_GRACE)
-        except ProviderError as error:
-            logger.warning(f"Could not read Unsloth Studio's version; the report will not record it: {error}")
+            async with asyncio.timeout(UNSLOTH_VERSION_LOOKUP_TIMEOUT):
+                health = await self._call(client, "GET", "/api/health")
+        except (ProviderError, TimeoutError) as error:
+            reason = str(error) or f"no answer within {UNSLOTH_VERSION_LOOKUP_TIMEOUT} s"
+            logger.warning(f"Could not read Unsloth Studio's version; the report will not record it: {reason}")
             return {}
         return health if isinstance(health, dict) else {}
 

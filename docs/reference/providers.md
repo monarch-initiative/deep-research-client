@@ -1615,7 +1615,8 @@ run_metadata:
 ### How a run works
 
 1. The provider reads `/v1/models` to find the loaded chat model, and
-   `/api/health` for Studio's version.
+   `/api/health` for Studio's version. If the version cannot be read within
+   a few seconds, the run goes ahead and the report leaves it out.
 2. It stores the question as a message in a new Studio chat thread, because a
    research run is always attached to one, and starts a run on it.
 3. Studio's model writes a plan and waits for approval. In the app a person

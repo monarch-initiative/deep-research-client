@@ -115,6 +115,8 @@ _UNANSWERED_REQUEST = (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolE
 
 #: What Studio puts in ``owned_by`` on every row of its model list.
 _STUDIO_OWNER = "unsloth-studio"
+#: The status a reverse proxy returns when the server behind it did not answer in time.
+_GATEWAY_TIMEOUT = 504
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 #: A bracketed label that is not already part of a link: ``[Some title]``.
 #: What follows rules out an inline link ``[a](u)``, a reference link
@@ -953,13 +955,14 @@ class UnslothProvider(ResearchProvider):
         Returns:
             The plan if it is settled, so it is not approved again: Studio
             accepted it, or refused it as not the plan awaiting approval
-            (409: revised since). None if the reply was lost, so the next
+            (409: revised since). None if the reply was lost, whether in
+            transit or at a proxy that gave up waiting (504), so the next
             poll decides whether to approve again; Studio 2026.11.11 accepts
             a repeated approval of the same plan.
 
         Raises:
             ProviderError: If Studio answers with any other failure, a server
-                error included
+                error of its own included
         """
         try:
             await self._call(client, "POST", f"{run_path}/approve", {
@@ -968,7 +971,9 @@ class UnslothProvider(ResearchProvider):
         except ProviderTransientError as error:
             # A 5xx is the same class but is an answer, not a lost reply:
             # approving again each poll would only repeat it until the deadline.
-            if error.status_code is not None:
+            # The exception is 504: a proxy in front of Studio saying that
+            # Studio did not answer it in time, which is a lost reply.
+            if error.status_code not in (None, _GATEWAY_TIMEOUT):
                 raise
             logger.warning(f"No reply to the plan approval; checking the run instead: {error}")
             return None

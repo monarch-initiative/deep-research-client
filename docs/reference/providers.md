@@ -1527,7 +1527,8 @@ your machine; only the web searches and page fetches leave it.
 
 ### Setup
 
-1. Start Unsloth Studio and load a chat model that supports tools.
+1. Start Unsloth Studio and load a chat model (see
+   [Which models](#which-models) for what has been tested).
 2. In Studio's settings, create an API key. A key with **full** access is what
    this provider was tested with; an inference-only key was not tried against
    the research routes.
@@ -1572,6 +1573,43 @@ beyond the address. What differs between setups:
 - **Keyless access.** Studio's keyless mode covers chat and model listing,
   not research runs, so a key is always needed here.
 - **Tools.** A Studio started with `--disable-tools` refuses research runs.
+- **Model.** Any loaded chat model is passed through as it is; see
+  [Which models](#which-models) for the one that has been tested.
+
+### Which models
+
+**Tested with one model.** Everything here was developed and run against
+`unsloth/gemma-4-E4B-it-qat-GGUF` (Gemma 4 E4B, quantization `UD-Q4_K_XL`,
+128k context) on llama.cpp, in Studio `v0.1.924-beta` (unsloth 2026.11.11),
+on an 8 GB laptop GPU. That is a few dozen runs on biomedical questions.
+Other local chat models should work, since the provider only passes Studio
+the ID of whatever is loaded, but none has been tried. A report's header
+records the model and quantization that wrote it, so results from different
+models can be told apart.
+
+**What a model needs**, as read from Studio's source for that release rather
+than established by trying models that lack each thing:
+
+- **Structured output, not tool calling.** Studio's research worker runs the
+  searches and page fetches itself. It calls the model with tools switched off
+  (`tool_choice: none`) and asks it for JSON saying what to do next, then
+  validates that JSON. So a model's own tool-calling support is not what a
+  research run depends on; following instructions well enough to return valid
+  JSON is. Where the backend supports it Studio requests JSON mode, and
+  otherwise falls back to checking the output. This has not been tested
+  either way: the one model used supports tool calling.
+- **Room to read.** Fetched pages go into the model's context. The tested
+  model had 128k; how small a context still works is not known.
+- **A chat model.** Image, speech and other task models are passed over.
+
+Separately, Studio's *server-side* tools must be on, which is a Studio setting
+and not a property of the model: started with `--disable-tools`, Studio refuses
+research runs whatever is loaded.
+
+The [ToolUniverse route](#using-studio-only-as-the-model) asks something
+different of a model: it must write Python code blocks in the agent's format.
+The same Gemma model completed those runs but repeatedly fumbled the format
+of its final answer along the way.
 
 ### Models and parameters
 
@@ -1650,7 +1688,7 @@ does not go on using the GPU, and raises `ProviderTimeoutError`.
 ### Characteristics
 
 - **Cost**: None per report; local hardware
-- **Speed**: Depends on the model and hardware. For scale: 1–2 minutes with a 4B model (Gemma 4 E4B, Q4) on an 8 GB laptop GPU
+- **Speed**: Depends on the model and hardware. For scale: 1–2 minutes with the tested model (Gemma 4 E4B, `UD-Q4_K_XL`) on an 8 GB laptop GPU
 - **Auth**: A Studio API key
 - **Fallback**: Never chosen by `--fallback` on its own; name it with `--fallback-provider unsloth`
 - **Default**: Registered last among the providers that do real research, so with no `--provider` it runs only when nothing else is configured
@@ -1660,9 +1698,10 @@ does not go on using the GPU, and raises `ProviderTimeoutError`.
 - The research-run routes are the ones Studio's own interface uses, not a
   documented public API. This provider follows Studio 2026.11.11 and may need
   changes when Studio updates.
-- Report quality depends on the loaded model. The one model it was developed
-  against, a 4B Gemma, typically makes two to six searches and fetches and
-  leans on a few sources.
+- Report quality depends on the loaded model, and only one has been tested
+  (see [Which models](#which-models)). That model, a 4B Gemma, typically makes
+  two to six searches and fetches and leans on a few sources; larger models
+  may do better, but that is not something measured here.
 - It has been run against one setup: Studio 2026.11.11 on Windows with a GGUF
   model on llama.cpp, reached from WSL. Other backends and platforms are
   supported by Studio's API as read from its source, but not exercised here.

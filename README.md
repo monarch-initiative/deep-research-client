@@ -106,6 +106,7 @@ export RSS_AGENT_PYTHON="/path/to/rss_agent_claude/venv/bin/python"
 
 # For Unsloth Studio (deep research on a local, open model): start Studio, load a
 # chat model, and create an API key in its settings.
+# Tested with one model so far (Gemma 4 E4B, Q4 GGUF); others should work.
 export UNSLOTH_API_KEY="sk-unsloth-..."
 # Optional: where Studio listens (default http://127.0.0.1:8888)
 # export UNSLOTH_BASE_URL="http://127.0.0.1:8888"

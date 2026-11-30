@@ -10,8 +10,9 @@ is whatever Studio has loaded, and nothing leaves the machine except the web
 searches and page fetches themselves.
 
 The research-run routes are the ones Studio's own interface uses. They are not
-a documented public API, so this module follows what Studio v0.1.924-beta (unsloth 2026.11.11) serves
-(read from its ``/openapi.json`` and exercised against a running instance):
+a documented public API, so this module follows what Studio v0.1.924-beta
+(unsloth 2026.11.11) serves, read from its ``/openapi.json`` and exercised
+against a running instance:
 
 1. ``POST /api/chat/threads`` and ``PUT .../messages/{id}`` store the question
    as a chat message, because a run is always attached to one.
@@ -985,8 +986,8 @@ class UnslothProvider(ResearchProvider):
             accepted it, or refused it as not the plan awaiting approval
             (409: revised since). None if the reply was lost, whether in
             transit or at a proxy that gave up waiting (504), so the next
-            poll decides whether to approve again; Studio v0.1.924-beta (unsloth 2026.11.11) accepts
-            a repeated approval of the same plan.
+            poll decides whether to approve again; Studio v0.1.924-beta
+            (unsloth 2026.11.11) accepts a repeated approval of the same plan.
 
         Raises:
             ProviderError: If Studio answers with any other failure, a server

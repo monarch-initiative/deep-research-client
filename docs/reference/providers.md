@@ -1696,15 +1696,16 @@ does not go on using the GPU, and raises `ProviderTimeoutError`.
 ### Limitations
 
 - The research-run routes are the ones Studio's own interface uses, not a
-  documented public API. This provider follows Studio v0.1.924-beta (unsloth 2026.11.11) and may need
-  changes when Studio updates.
+  documented public API. This provider follows Studio v0.1.924-beta (unsloth
+  2026.11.11) and may need changes when Studio updates.
 - Report quality depends on the loaded model, and only one has been tested
   (see [Which models](#which-models)). That model, a 4B Gemma, typically makes
   two to six searches and fetches and leans on a few sources; larger models
   may do better, but that is not something measured here.
-- It has been run against one setup: Studio v0.1.924-beta (unsloth 2026.11.11) on Windows with a GGUF
-  model on llama.cpp, reached from WSL. Other backends and platforms are
-  supported by Studio's API as read from its source, but not exercised here.
+- It has been run against one setup: Studio v0.1.924-beta (unsloth 2026.11.11)
+  on Windows with a GGUF model on llama.cpp, reached from WSL. Other backends
+  and platforms are supported by Studio's API as read from its source, but not
+  exercised here.
 - Retrieval is keyless general web search. There are no PubMed or other
   literature-database tools, and citations are URLs rather than PMIDs.
 - Studio runs one research run at a time.

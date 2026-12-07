@@ -662,10 +662,11 @@ def is_evidence_candidate(name: str) -> bool:
 def is_artifact_candidate(name: str, include_globs: List[str]) -> bool:
     """Whether an output file is offered to the artifact policy at all.
 
-    The team's own working files are (PLAN.md; REPORT.md is the result body).
-    The evidence files are not, unless a caller asks for them by glob: they are
-    the provider's working store, already read for the evidence check and the
-    citation list, and a run leaves around 200 of them. The session keeps them.
+    Only files a caller asks for by glob are. ``PLAN.md`` is the coordinator's
+    scratch plan: the grader reads it inside the session, but it is not saved
+    with the report. The evidence files are the provider's working store,
+    already read for the evidence check and the citation list, and a run
+    leaves around 200 of them. The session keeps both.
 
     Args:
         name: Output file name.
@@ -676,11 +677,11 @@ def is_artifact_candidate(name: str, include_globs: List[str]) -> bool:
         True to pass the file on to the artifact selection policy.
 
     >>> [is_artifact_candidate(n, []) for n in ("PLAN.md", "hodges-1971.md", "hodges-1971.pdf")]
-    [True, False, False]
+    [False, False, False]
     >>> is_artifact_candidate("hodges-1971.md", ["*.md"])
     True
     """
-    return name in WORKSPACE_FILES or any(fnmatch(name.lower(), glob.lower()) for glob in include_globs)
+    return any(fnmatch(name.lower(), glob.lower()) for glob in include_globs)
 
 
 def missing_report_message(session_id: str, trail: SessionTrail, outputs: List[str]) -> str:

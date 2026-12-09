@@ -129,6 +129,46 @@ needed reviewing.
 reference sets it, but does not make `--fail-on-unresolved` exit non-zero: it is a
 go-and-look, not a failure.
 
+### When validation fails
+
+Validation runs after the report is written, so a validator that raises costs the
+validation, not the research. The run exits with code `3`, and the report records the
+failure in the same two places a result would go, so a file read later does not look as if
+validation had never been asked for:
+
+```yaml
+reference_validation:
+  status: failed
+  error: 'Reference validation failed: [Errno 20] Not a directory: ''refs/cache'''
+  needs_review: true
+```
+
+This is for a validator that could not run, not for lookups that went unanswered. When
+PubMed, Crossref or the PMC ID converter cannot be reached, each affected reference is
+reported as unresolved or unverifiable and the run completes (see [what the outcomes
+mean](#what-the-outcomes-mean)); the failure record appears when the run as a whole could
+not proceed, such as an unusable `--validation-cache-dir`. For terms, it appears when the
+ontology service cannot be reached at all.
+
+The `## Reference Validation` section says the same, and gives the command to retry. There
+are no counts, because nothing was counted: a `confabulation_rate` of `0.0` here would read
+as a clean result. Any query string or login (`user:password@`) in a quoted URL is removed
+from the error before it is written, since the file may be shared and either can carry a
+contact address or a key. Nothing else is removed: a local path in the error stays, because
+it says where the failure was.
+
+To finish the job, re-validate the saved file with the cache options the run used (for a
+committed cache, that includes `--trust-cache`):
+
+```bash
+deep-research-client validate-references statins.md --in-place --cache-dir references_cache --trust-cache
+```
+
+That replaces the failure record with real results. Term validation works the same way,
+under `term_validation` and `validate-terms --in-place` (with the run's
+`--ontology-config` and cache options), and each validator is recorded
+separately: when one fails, the other's results are written as usual.
+
 ## Fail a pipeline on bad citations
 
 Both commands accept `--fail-on-unresolved`, which exits with code `2` when any reference
@@ -203,7 +243,8 @@ is reported rather than what is fetched, and the run it would speed up is alread
   option combined. Two caveats: PMC accessions still need one request to NCBI's ID
   converter on every run, which is not cached, so a warm run is fast but not offline; and a
   cached abstract-only record *is* upgraded on a later `--full-text` run, so that first
-  full-text pass over a warm corpus pays the full cost.
+  full-text pass over a warm corpus pays the full cost. If you commit the cache, also pass
+  `--trust-cache`; see [trusting a committed cache](#trusting-a-committed-cache).
 - **Full text is the expensive one.** `--full-text` took **23x** longer on the same ten
   references. It is off by default for that reason. Turn it on when quote checking matters:
   without it, a quote drawn from the body of a paper is reported as not found, because only
@@ -235,6 +276,34 @@ Resolution is sequential, so a bibliography of a hundred DOIs takes about eleven
 a cold cache, against under three for a hundred PMIDs. Validating as part of `research` adds that time to a run
 that is already slow; validating afterwards with `validate-references` lets you do it once
 across a whole corpus against a shared cache.
+
+## Trusting a committed cache
+
+Some projects commit their reference cache to version control and review it like any
+other content. By default the validator does not treat a cached entry as final: an entry
+written by an older version of `linkml-reference-validator` lacks a current
+`extractor_version` stamp, so it is re-fetched and the file rewritten. That migrates a
+private cache, but in a committed one it changes reviewed files on every run that cites
+them, and a re-fetch can make the text worse (a shorter body, or a bot-check page in
+place of the article).
+
+Pass the trust option to use every entry already in the cache exactly as it is on disk.
+References not yet cached are still fetched and written, so a run adds new files and
+leaves the committed ones alone:
+
+```bash
+deep-research-client research "..." --validation-cache-dir references_cache --validation-trust-cache
+deep-research-client validate-references report.md --cache-dir references_cache --trust-cache
+deep-research-client claims verify report.claims.json --check-citations --cache references_cache --trust-cache
+```
+
+From Python, set `ReferenceValidator(trust_cached_entries=True)`. This is the
+`trust_cached_entries` setting of `linkml-reference-validator`, so a project whose own
+validation config sets it should pass the option here too, to keep the two paths in step.
+It is off by default. Fixing imperfect cached text is then a deliberate edit to the
+cache rather than something any run may do. That includes full text: with the trust
+option, a cached abstract-only entry is *not* upgraded by a `--full-text` run, because
+the entry is served as it is.
 
 ## Use it from Python
 

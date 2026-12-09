@@ -23,7 +23,9 @@ if TYPE_CHECKING:  # pragma: no cover - imports only for type checking
         ReferenceValidator,
         TermValidationReport,
         TermValidator,
+        ValidationFailure,
     )
+    from .validation.failure import ValidationKind
 
 from .exceptions import ProviderError
 from .client import PROVIDER_CLASS_PATHS, DeepResearchClient, load_provider_class
@@ -609,6 +611,7 @@ def _build_reference_validator(
     skip_prefix: Optional[List[str]] = None,
     rate_limit_delay: Optional[float] = None,
     check_relevance: bool = True,
+    trust_cache: bool = False,
 ) -> "ReferenceValidator":
     """Build a ReferenceValidator, exiting with a hint if the extra is missing."""
     from .validation import INSTALL_HINT, ReferenceValidator, validator_is_available
@@ -632,6 +635,7 @@ def _build_reference_validator(
         "max_references": max_references,
         "skip_prefixes": list(skip_prefix or []),
         "check_relevance": check_relevance,
+        "trust_cached_entries": trust_cache,
     }
     if rate_limit_delay is not None:
         kwargs["rate_limit_delay"] = rate_limit_delay
@@ -750,6 +754,34 @@ def _refresh_validation_frontmatter(
     _, body = parse_frontmatter(content)
     rendered = yaml.dump(updated, default_flow_style=False, sort_keys=False).rstrip()
     return f"---\n{rendered}\n---\n{body}"
+
+
+def _validation_failure(
+    kind: "ValidationKind",
+    exc: BaseException,
+    output: Optional[Path],
+) -> "ValidationFailure":
+    """Report a validator that raised, and record it for the saved report.
+
+    The same line goes to stderr and into the file, so what the run said and
+    what the report records cannot disagree.
+
+    Args:
+        kind: Which validator raised.
+        exc: What it raised.
+        output: Where the report was saved, if it was, for the retry command.
+
+    Returns:
+        The failure, for the formatter to write in place of the results.
+    """
+    from .validation import ValidationFailure
+
+    failure = ValidationFailure.from_exception(
+        kind, exc, report_path=str(output) if output is not None else None
+    )
+    _error(failure.error)
+    logger.debug("Exception details:", exc_info=True)
+    return failure
 
 
 def _echo_validation_summary(report: "ReferenceValidationReport") -> None:
@@ -875,6 +907,8 @@ def research(
         "--validation-rate-limit-delay", min=0.0, help="Seconds to wait between lookups (default: 0.5); lowering it risks rate-limit errors being reported as unresolved references")] = None,
     validation_relevance: Annotated[bool, typer.Option(
         "--validation-relevance/--validation-no-relevance", help="Also weigh each resolved reference against the report's own vocabulary, to flag citations that exist but look off topic (free: no extra lookups)")] = True,
+    validation_trust_cache: Annotated[bool, typer.Option(
+        "--validation-trust-cache", help="Use references already in --validation-cache-dir (default: ~/.deep_research_cache/references) exactly as they are on disk, never re-fetching or rewriting them; new references are still fetched and cached. For a cache committed to version control")] = False,
     # Ontology term options
     ontology_config: Annotated[Optional[Path], typer.Option(
         "--ontology-config", exists=True, dir_okay=False, help="OAK-style YAML whose 'ontology_adapters' keys are the ontologies the report should cite terms from, and whose values say how each is looked up (an empty value uses --term-adapter). Asks the provider for CURIEs from those ontologies only, and validates them, reporting terms from any other ontology as not configured. Implies --validate-terms (requires the 'terms' extra)")] = None,
@@ -1173,6 +1207,7 @@ def research(
             ("--validation-skip-prefix", validation_skip_prefix, None),
             ("--validation-rate-limit-delay", validation_rate_limit_delay, None),
             ("--validation-no-relevance", validation_relevance, True),
+            ("--validation-trust-cache", validation_trust_cache, False),
         )
         for flag_name, flag_value, default in unused_validation_flags:
             if flag_value != default:
@@ -1377,7 +1412,7 @@ def research(
     # succeeded; losing a report that cost minutes and real money to an NCBI
     # outage would be a poor trade for a citation check.
     validation_report = None
-    validation_failed = False
+    reference_failure: Optional["ValidationFailure"] = None
     if validate_references:
         reference_validator = _build_reference_validator(
             cache_dir=validation_cache_dir,
@@ -1387,6 +1422,7 @@ def research(
             skip_prefix=validation_skip_prefix,
             rate_limit_delay=validation_rate_limit_delay,
             check_relevance=validation_relevance,
+            trust_cache=validation_trust_cache,
         )
         logger.info("Validating references...")
         try:
@@ -1395,13 +1431,12 @@ def research(
             # urllib raises OSError subclasses for network failures. The report is
             # already saved, so report the real cause rather than letting it surface
             # as a filesystem error.
-            _error(f"Reference validation failed: {exc}")
-            logger.debug("Exception details:", exc_info=True)
-            validation_failed = True
+            reference_failure = _validation_failure("reference", exc, output)
         else:
             _echo_validation_summary(validation_report)
 
     term_report = None
+    term_failure: Optional["ValidationFailure"] = None
     if validate_terms:
         term_validator = _build_term_validator(
             adapter=term_adapter,
@@ -1420,23 +1455,23 @@ def research(
             term_report = term_validator.validate_result(result)
         except (OSError, ValueError) + lookup_error_types() as exc:
             # The report is already saved, so an unreachable ontology service
-            # costs the term section, not the research.
-            _error(f"Term validation failed: {exc}")
-            logger.debug("Exception details:", exc_info=True)
-            validation_failed = True
+            # costs the term results, not the research.
+            term_failure = _validation_failure("term", exc, output)
         else:
             _echo_term_validation_summary(term_report)
 
-    # A validator that failed costs its own section, not the other's: each one
-    # that succeeded is still written, and the run exits 3 afterwards.
-    if validation_report is None and term_report is None:
-        raise typer.Exit(3)
-
+    # A validator that failed is still written, as a record of the failure in
+    # place of its results (#124): stderr and the exit code are gone once the
+    # file is committed, and without it the report would read as if validation
+    # had never been asked for. Each validator that succeeded is written as
+    # usual, and the run exits 3 afterwards.
+    reference_section = validation_report if validation_report is not None else reference_failure
+    term_section = term_report if term_report is not None else term_failure
     validated_content = processor.format_research_result(
         result,
         separate_citations=should_separate_citations,
-        reference_validation=validation_report,
-        term_validation=term_report,
+        reference_validation=reference_section,
+        term_validation=term_section,
     )
     if output:
         try:
@@ -1449,12 +1484,12 @@ def research(
             raise typer.Exit(1)
         logger.info(f"Validation results added to: {output}")
     else:
-        for report in (validation_report, term_report):
-            if report is not None:
+        for section in (reference_section, term_section):
+            if section is not None:
                 typer.echo("\n" + "=" * 60)
-                typer.echo(report.to_markdown())
+                typer.echo(section.to_markdown())
 
-    if validation_failed:
+    if reference_failure is not None or term_failure is not None:
         raise typer.Exit(3)
     if not fail_on_unresolved:
         return
@@ -1477,7 +1512,7 @@ def validate_references_command(
         "--check-relevance/--no-check-relevance",
         help="Also weigh each resolved reference against the report's own vocabulary, to flag citations that exist but look off topic (free: no extra lookups)")] = True,
     cache_dir: Annotated[Optional[Path], typer.Option(
-        "--cache-dir", help="Directory for cached reference lookups (default: ./references_cache)")] = None,
+        "--cache-dir", help="Directory for cached reference lookups (default: ~/.deep_research_cache/references)")] = None,
     email: Annotated[Optional[str], typer.Option(
         "--email", help="Contact email for the NCBI Entrez API (defaults to $NCBI_EMAIL)")] = None,
     full_text: Annotated[bool, typer.Option(
@@ -1488,6 +1523,8 @@ def validate_references_command(
         "--skip-prefix", help="Identifier prefix to report as unverifiable instead of resolving (repeatable)")] = None,
     rate_limit_delay: Annotated[Optional[float], typer.Option(
         "--rate-limit-delay", min=0.0, help="Seconds to wait between lookups (default: 0.5)")] = None,
+    trust_cache: Annotated[bool, typer.Option(
+        "--trust-cache", help="Use references already in --cache-dir (default: ~/.deep_research_cache/references) exactly as they are on disk, never re-fetching or rewriting them; new references are still fetched and cached. For a cache committed to version control")] = False,
     in_place: Annotated[bool, typer.Option(
         "--in-place", help="Replace or append the validation section in each input file")] = False,
     output: Annotated[Optional[Path], typer.Option(
@@ -1548,6 +1585,7 @@ def validate_references_command(
         skip_prefix=skip_prefix,
         rate_limit_delay=rate_limit_delay,
         check_relevance=check_relevance,
+        trust_cache=trust_cache,
     )
 
     any_problems = False
@@ -2026,7 +2064,7 @@ def providers(
         help="Show details for specific provider only")] = None,
     check: Annotated[bool, typer.Option(
         "--check",
-        help="Probe each configured provider with a cheap live call to see if it is reachable")] = False,
+        help="Probe each configured provider with a cheap live call to see if it is reachable (credit balance is not yet checked)")] = False,
 ):
     """List available research providers and their parameters."""
     from .provider_params import PROVIDER_PARAMS_REGISTRY
@@ -4679,6 +4717,11 @@ def claims_verify(
         help="Contact address for the NCBI API when checking citations (raises the rate limit)")] = None,
     cache: Annotated[Optional[Path], typer.Option(
         "--cache", help="Directory where resolved references are cached between runs")] = None,
+    trust_cache: Annotated[bool, typer.Option(
+        "--trust-cache",
+        help="Use references already in --cache (default: ~/.deep_research_cache/references) "
+             "exactly as they are on disk, never "
+             "re-fetching or rewriting them; for a cache committed to version control")] = False,
     max_claims: Annotated[Optional[int], typer.Option(
         "--max-claims", min=1,
         help="Check citations for at most this-many claims (triage still sees every claim)")] = None,
@@ -4716,6 +4759,18 @@ def claims_verify(
     claim_set = _load_claim_set(claims_file)
     loaded_alignment = _load_alignment(alignment) if alignment is not None else None
 
+    if not check_citations:
+        # As `research` does for its --validation-* options: compared against the
+        # default, so an explicit-but-falsy value such as --email "" still warns.
+        unused_citation_flags: tuple[tuple[str, object, object], ...] = (
+            ("--email", email, None),
+            ("--cache", cache, None),
+            ("--trust-cache", trust_cache, False),
+        )
+        for flag_name, flag_value, default in unused_citation_flags:
+            if flag_value != default:
+                _warn(f"{flag_name} has no effect without --check-citations")
+
     verifiers: list[Verifier] = []
     if check_citations:
         # Fail fast and specifically when the validation extra is absent, before any
@@ -4728,7 +4783,8 @@ def claims_verify(
         # Relevance is weighed against the report's vocabulary (a single claim is too
         # little text for the keyword heuristic), so pass the whole set's claim text.
         verifiers.append(CitationVerifier(
-            topic_text=report_topic_text(claim_set), email=email, cache_dir=cache))
+            topic_text=report_topic_text(claim_set), email=email, cache_dir=cache,
+            trust_cached_entries=trust_cache))
 
     report = asyncio.run(averify_claims(
         claim_set, verifiers, alignment=loaded_alignment,

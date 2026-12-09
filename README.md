@@ -4,11 +4,11 @@
 
 # deep-research-client
 
-A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, Consensus Academic Search, Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, and Biomni (biomedical co-scientist), plus retrieval of ToxIndex Sage (chemical safety) conversations.
+A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, Consensus Academic Search, Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, Biomni (biomedical co-scientist), and ToxIndex (toxicology document search and Sage conversation retrieval).
 
 ## Features
 
-- 🔍 **Multiple Providers**: Support for OpenAI Deep Research, Edison Scientific, Asta, Perplexity AI, Consensus, Cyberian (agent-based), OpenScientist (autonomous), Claude Code (local CLI), Claude Managed Agents (hosted sandbox), Google Antigravity (local CLI), and Biomni (biomedical co-scientist)
+- 🔍 **Multiple Providers**: Support for OpenAI Deep Research, Edison Scientific, Asta, Perplexity AI, Consensus, Cyberian (agent-based), OpenScientist (autonomous), Claude Code (local CLI), Claude Managed Agents (hosted sandbox), Google Antigravity (local CLI), Unsloth Studio (local open models), and Biomni (biomedical co-scientist)
 - 📚 **Rich Output**: Returns comprehensive markdown reports with citations
 - 💾 **Smart Caching**: File-based caching to avoid expensive re-queries
 - 🔧 **Simple Configuration**: Auto-detects providers from environment variables
@@ -104,6 +104,13 @@ export RSS_AGENT_DIR="/path/to/rss_agent_claude"
 export RSS_AGENT_PYTHON="/path/to/rss_agent_claude/venv/bin/python"
 # Claude scoring uses ANTHROPIC_API_KEY (or the checkout's .env).
 
+# For Unsloth Studio (deep research on a local, open model): start Studio, load a
+# chat model, and create an API key in its settings.
+# Tested with one model so far (Gemma 4 E4B, Q4 GGUF); others should work.
+export UNSLOTH_API_KEY="sk-unsloth-..."
+# Optional: where Studio listens (default http://127.0.0.1:8888)
+# export UNSLOTH_BASE_URL="http://127.0.0.1:8888"
+
 # For ToolUniverse (local co-scientist with scientific tools and Python execution):
 uv add 'deep-research-client[tooluniverse]'
 export TOOLUNIVERSE_API_KEY="your-llm-key"  # falls back to OPENAI_API_KEY
@@ -111,9 +118,7 @@ export TOOLUNIVERSE_API_KEY="your-llm-key"  # falls back to OPENAI_API_KEY
 # export TOOLUNIVERSE_BASE_URL="https://your-server.example/v1"
 # Set DISABLE_TOOLUNIVERSE_PROVIDER=true to opt out of auto-detection.
 
-# For ToxIndex Sage (chemical safety / toxicology). A stub for research:
-# ToxIndex has no API route that submits a question yet, so the key only
-# verifies itself (`providers --check`) and retrieves finished conversations.
+# For ToxIndex (toxicology & regulatory document search, plus Sage retrieval)
 export TOXINDEX_API_KEY="your-toxindex-key"
 ```
 
@@ -169,7 +174,8 @@ deep-research-client providers
 
 # Ask each configured provider whether it can actually take work.
 # "Configured" only means a key is set; this probes reachability and
-# exits non-zero if any provider cannot run.
+# exits non-zero if any provider cannot run. "OK (capacity unverified)"
+# means the key works but the probe cannot see whether credits are left.
 deep-research-client providers --check
 deep-research-client providers --check --provider falcon
 
@@ -211,7 +217,7 @@ print(report.off_topic_references)        # references that resolve but look off
 print(report.to_markdown())               # renderable summary section
 ```
 
-On a cold cache this adds roughly 10-25% to the wall time of a research run, and next to nothing once the reference cache is warm. See the [Validate References guide](docs/how-to/validate-references.md) for details and [timings](docs/how-to/validate-references.md#how-long-it-takes).
+On a cold cache this adds roughly 10-25% to the wall time of a research run, and next to nothing once the reference cache is warm. If you commit the reference cache to version control, pass `--validation-trust-cache` (or `--trust-cache` to `validate-references`) so runs add new entries without rewriting the committed ones. See the [Validate References guide](docs/how-to/validate-references.md) for details and [timings](docs/how-to/validate-references.md#how-long-it-takes).
 
 ### Ontology Term Validation
 
@@ -1188,6 +1194,7 @@ deep-research-client research "simple question" --provider perplexity --model so
 | Consensus | `CONSENSUS_API_KEY` | Consensus Academic Search | Peer-reviewed academic papers, evidence-based research |
 | OpenScientist | `OPENSCIENTIST_API_KEY` | openscientist-autonomous | Iterative hypothesis-driven research, PubMed PMID citations, preserves useful artifacts |
 | ToolUniverse | `TOOLUNIVERSE_API_KEY` or `OPENAI_API_KEY` + optional extra | tooluniverse-coscientist | Local co-scientist, scientific database tools, hypothesis investigation and Python execution |
+| Unsloth Studio | `UNSLOTH_API_KEY` (key made in a local Studio) | unsloth-studio-research | Web research on a local, open model through Studio's Deep Research; see the [provider reference](docs/reference/providers.md#unsloth-studio-local-models) |
 | RSS Agent | `RSS_AGENT_DIR` (local rss_agent_claude checkout) | rss-agent-digest | Ranked digest of recent papers from RSS feeds, Crossref and bioRxiv, scored by Claude against your interests |
 
 ToolUniverse exposes its scientific Python tools to a `smolagents.CodeAgent`.

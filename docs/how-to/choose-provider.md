@@ -161,7 +161,7 @@ providers would make those records wrong. So you have to ask for it.
 which is a fixed sequence filtered down to whichever you have configured — not
 a preference ranking, and not dependent on how your environment is set up:
 
-    openai, falcon, asta, perplexity, consensus, openscientist, cyberian, biomni, tooluniverse, claude_code, antigravity, rss_agent
+    openai, falcon, asta, perplexity, consensus, openscientist, cyberian, biomni, tooluniverse, claude_code, antigravity, rss_agent, toxindex
 
 Most candidates are a paid account, and `biomni` is not: it is a local agent
 that executes generated code and may pull down a multi-gigabyte data lake the
@@ -378,6 +378,11 @@ fails does not quietly become an expensive one. `--fallback-provider
 claude_managed` still reaches it. For the same reason it is never picked when
 no `--provider` is given; if it is the only provider available, the run stops
 and asks you to name it.
+
+`unsloth` is left out as well, for a different reason: its reports come from
+whichever local model Unsloth Studio has loaded, often a small one, so a
+hosted provider that failed is not quietly replaced by it.
+`--fallback-provider unsloth` still reaches it.
 
 ## Check Available Models
 

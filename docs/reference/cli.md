@@ -56,6 +56,7 @@ deep-research-client research [OPTIONS] [QUERY]
 | `--validation-skip-prefix TEXT` | Identifier prefix to report as unverifiable rather than resolving (repeatable) |
 | `--validation-rate-limit-delay FLOAT` | Seconds to wait between lookups (default: 0.5) |
 | `--validation-relevance / --validation-no-relevance` | Weigh each resolved reference against the report's own vocabulary, flagging citations that exist but look off topic (default: on, costs no extra lookups) |
+| `--validation-trust-cache` | Use references already in `--validation-cache-dir` (default: `~/.deep_research_cache/references`) exactly as they are on disk, never re-fetching or rewriting them; new references are still fetched and cached. For a cache committed to version control. See [trusting a committed cache](../how-to/validate-references.md#trusting-a-committed-cache) |
 | `--ontology-config PATH` | OAK-style YAML whose `ontology_adapters` keys are the ontologies the report should cite terms from, and whose values say how each is looked up (an empty value uses `--term-adapter`). Asks the provider for CURIEs from those ontologies only, and validates them; terms from other ontologies are reported as not configured. Implies `--validate-terms` |
 | `--validate-terms` | Resolve every cited ontology CURIE, whatever its ontology, check it against the label the report gave it, and append a validation section. Asks the provider for nothing |
 | `--term-adapter TEXT` | OAK adapter to resolve terms through (default: `ols:`; `sqlite:obo:` for bulk work) |
@@ -72,6 +73,8 @@ When `--output` is provided, any non-text artifacts recovered with the report ar
 Reference validation is on by default; see [validate-references](#validate-references) and the [Validate References how-to](../how-to/validate-references.md). Validation runs *after* the report has been written or printed, so a lookup service being unreachable never costs you the research result; that case exits with code `3`. On a cold cache it adds roughly 10-25% to the wall time of the research call, and next to nothing on a warm one.
 
 Ontology terms are off by default: a report is neither asked for them nor checked for them unless you pass `--ontology-config` (or `--validate-terms`, to check whatever the report cites). The `--term-*` options require the optional `terms` extra; see [validate-terms](#validate-terms) and the [Validate Ontology Terms how-to](../how-to/validate-terms.md). Term validation also runs after the report is written. An ontology service that is unreachable for a given term marks *that term* unverifiable and the run carries on, so one slow or failing lookup no longer discards the validation of every other term; the report says which terms could not be reached and that a re-run may resolve them (the label cache resumes). The two validators are independent: when one fails, the other's section is still written.
+
+A validator that fails is still recorded in the report, so the saved file shows that validation was requested and did not complete, not only stderr and the exit code. Its frontmatter key holds `status: failed`, the error, and `needs_review: true`, with no counts, and its section says the citations or terms were not checked. The run still exits `3`, unless writing the record into the file fails: like any failure to write the validation results, that exits `1`. Before this, a run in which both validators failed skipped that write and exited `3`; a script that branches on `3` should treat `1` there as a failed run too. Re-running `validate-references --in-place` or `validate-terms --in-place` on the file replaces the record with real results. See [when validation fails](../how-to/validate-references.md#when-validation-fails).
 
 #### Examples
 
@@ -172,6 +175,7 @@ Part of the base install.
 | `--max-references INT` | Stop after validating this many references per file |
 | `--skip-prefix TEXT` | Identifier prefix to report as unverifiable rather than resolving (repeatable) |
 | `--rate-limit-delay FLOAT` | Seconds to wait between lookups (default: 0.5); lowering it risks rate-limit errors being reported as unresolved references |
+| `--trust-cache` | Use references already in `--cache-dir` (default: `~/.deep_research_cache/references`) exactly as they are on disk, never re-fetching or rewriting them; new references are still fetched and cached. For a cache committed to version control. See [trusting a committed cache](../how-to/validate-references.md#trusting-a-committed-cache) |
 | `--in-place` | Replace or append the validation section in each input file |
 | `--output PATH` | Write the markdown validation report to a file (single input file only) |
 | `--json PATH` | Write the validation report as JSON (single input file only) |
@@ -420,7 +424,7 @@ deep-research-client providers [OPTIONS]
 |--------|-------------|
 | `--show-params` | Show available parameters for each provider |
 | `--provider TEXT` | Show details for specific provider only |
-| `--check` | Probe the configured providers for live reachability. With nothing configured, lists what every provider needs instead |
+| `--check` | Probe the configured providers for live reachability. A provider whose key is accepted but whose balance the probe cannot read reports `OK (capacity unverified)`; see [Provider Detection](providers.md#provider-detection) for every status. With nothing configured, lists what every provider needs instead |
 
 #### Examples
 
@@ -1032,6 +1036,7 @@ network). See [Verify Claims](../how-to/verify-claims.md).
 | `--check-citations` | Resolve each cited identifier against its source (needs the `validation` extra and network); off by default |
 | `--email TEXT` | Contact address for the NCBI API when checking citations (raises the rate limit) |
 | `--cache PATH` | Directory where resolved references are cached between runs |
+| `--trust-cache` | Use references already in `--cache` (default: `~/.deep_research_cache/references`) exactly as they are on disk, never re-fetching or rewriting them; for a cache committed to version control |
 | `--max-claims INT` | Check citations for at most this-many claims (triage still sees every claim) |
 | `--concurrency INT` | Citation checks in flight at once (default 4) |
 

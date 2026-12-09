@@ -867,25 +867,59 @@ def create_deeper_med_model_cards() -> ProviderModelCards:
 
 
 def create_toxindex_model_cards() -> ProviderModelCards:
-    """Create model cards for ToxIndex Sage, a chemical safety agent (issue #98).
+    """Create model cards for ToxIndex (issue #98).
 
-    The provider is a stub for research -- ToxIndex has no route that submits
-    a question to Sage -- but finished conversations can be retrieved, so the
-    capabilities below are observed from those transcripts rather than taken
-    from marketing copy. Cost and speed are not measured.
+    Default mode (``document-search``) runs full-text search over licensed Kiln
+    toxicology and regulatory document bricks (``POST /v1/tools/document_search``).
+    ``sage`` remains a stub for research until ToxIndex ships a submit route,
+    though finished Sage conversations can be retrieved by ID.
     """
+
+    document_search = ModelCard(
+        name="document-search",
+        display_name="ToxIndex Document Search",
+        description=(
+            "Full-text search over ToxIndex's licensed Kiln document bricks "
+            "(toxicology literature, PMC full-text, regulatory opinions, and "
+            "agency bulletins), returning ranked documents with matched passages "
+            "and SHA-256 provenance."
+        ),
+        cost_level=CostLevel.LOW,
+        time_estimate=TimeEstimate.FAST,
+        capabilities=[
+            ResearchCapability.citation_tracking,
+            ResearchCapability.retrieval_only,
+        ],
+        archetype=ProviderArchetype.retriever,
+        resources=[
+            ResearchResource.chemical_databases,
+        ],
+        aliases=["document_search", "kiln-search", "search", "toxindex"],
+        pricing_notes="Included in ToxIndex free preview tier; paid plan limits are not published",
+        use_cases=[
+            "Searching regulatory toxicology documents and full-text literature by topic or substance",
+            "Gathering grounded passages with brick/document/SHA-256 provenance",
+            "Fast toxicology corpus retrieval without consuming LLM quota",
+        ],
+        limitations=[
+            "Full-text retrieval only (returns ranked passages, not LLM synthesis)",
+            "Works best with succinct queries (~2-15 words); long prompts are condensed automatically",
+            "Publication IDs (PMID, PMCID, DOI, OpenAlex) and agency URLs are resolved where Kiln holds metadata; other hits fall back to brick/document/SHA-256 provenance",
+        ],
+    )
 
     sage = ModelCard(
         name="sage",
-        display_name="ToxIndex Sage (stub)",
+        display_name="ToxIndex Sage (retrieval only)",
         description=(
             "Insilica's toxicology agent: answers chemical safety and hazard "
             "questions over curated toxicology datasets (Kiln), a regulatory "
             "document index (Crawler) and computational predictors (ToxJobs), "
             "citing each claim to the tool call behind it. Domain-specific: "
-            "chemical safety and computational toxicology only. STUB: ToxIndex "
-            "has no API route that submits a question, so research() raises; "
-            "finished conversations can be retrieved."
+            "chemical safety and computational toxicology only. RETRIEVAL ONLY: "
+            "ToxIndex has no API route that submits a question to Sage yet, so "
+            "research() with --model sage raises; finished conversations can be "
+            "retrieved with `toxindex-conversation <id>`."
         ),
         cost_level=CostLevel.LOW,
         # One observed answer took about seven minutes, a clarifying question included.
@@ -898,7 +932,7 @@ def create_toxindex_model_cards() -> ProviderModelCards:
         ],
         archetype=ProviderArchetype.agentic_researcher,
         resources=[ResearchResource.chemical_databases],
-        aliases=["toxindex", "toxindex-sage"],
+        aliases=["toxindex-sage"],
         pricing_notes="Free preview tier; paid plan limits are not published",
         use_cases=[
             "Chemical hazard and toxicity questions for a named substance",
@@ -906,7 +940,7 @@ def create_toxindex_model_cards() -> ProviderModelCards:
             "Gap checks across curated toxicology datasets",
         ],
         limitations=[
-            "Stub: no API route submits a question, so this model cannot be invoked",
+            "Retrieval only: no API route submits a question to Sage yet",
             "Toxicology-specific; not a general literature research agent",
             "Citations are ToxIndex tool calls (tc-... ids), not PMIDs or DOIs",
             "Cost and speed are not measured",
@@ -915,8 +949,11 @@ def create_toxindex_model_cards() -> ProviderModelCards:
 
     return ProviderModelCards(
         provider_name="toxindex",
-        default_model="sage",
-        models={"sage": sage},
+        default_model="document-search",
+        models={
+            "document-search": document_search,
+            "sage": sage,
+        },
     )
 
 
@@ -1225,6 +1262,46 @@ def create_tooluniverse_model_cards() -> ProviderModelCards:
     )
 
 
+def create_unsloth_model_cards() -> ProviderModelCards:
+    """Create the model card for Unsloth Studio's Deep Research."""
+    card = ModelCard(
+        name="unsloth-studio-research",
+        display_name="Unsloth Studio Deep Research",
+        description=(
+            "Deep Research run by a local Unsloth Studio on whichever open model "
+            "it has loaded. The model plans, searches the web and reads pages, "
+            "and writes a report whose links point only at pages it collected."
+        ),
+        cost_level=CostLevel.LOW,
+        time_estimate=TimeEstimate.SLOW,
+        archetype=ProviderArchetype.agentic_researcher,
+        capabilities=[
+            ResearchCapability.web_search,
+            ResearchCapability.evidence_synthesis,
+            ResearchCapability.citation_tracking,
+        ],
+        resources=[ResearchResource.general_web],
+        aliases=["unsloth", "studio"],
+        pricing_notes="No per-report charge; runs on local hardware.",
+        use_cases=[
+            "Research reports without a hosted model",
+            "Comparing open models on the same question",
+        ],
+        limitations=[
+            "Requires a running Unsloth Studio with a chat model loaded and Studio's own tools enabled",
+            "Report quality depends on the loaded model; tested with one (Gemma 4 E4B, Q4 GGUF), "
+            "which cites few sources",
+            "The report's model field names the Studio model that ran, not this card",
+            "Uses Studio's internal research-run routes, which may change between Studio releases",
+            "Keyless web search; no PubMed or other literature-database tools",
+            "One research run at a time per Studio instance",
+        ],
+    )
+    return ProviderModelCards(
+        provider_name="unsloth", default_model=card.name, models={card.name: card},
+    )
+
+
 # Registry of all provider model cards. Defined here, after every factory, so
 # each provider is registered in exactly one place.
 PROVIDER_MODEL_CARDS: Dict[str, ProviderModelCards] = {
@@ -1242,5 +1319,6 @@ PROVIDER_MODEL_CARDS: Dict[str, ProviderModelCards] = {
     "cyberian": create_cyberian_model_cards(),
     "biomni": create_biomni_model_cards(),
     "tooluniverse": create_tooluniverse_model_cards(),
+    "unsloth": create_unsloth_model_cards(),
     "rss_agent": create_rss_agent_model_cards(),
 }

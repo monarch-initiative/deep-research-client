@@ -4473,9 +4473,11 @@ params = ClaudeManagedParams(
     rubric_file=None,        # defaults to the bundled managed-rubric.md
 )
 </code></pre>
-<p>Only <code>PLAN.md</code> comes back as an artifact by default. The evidence files, around
-200 a run, are downloaded and used for the evidence check and the citation
-list, but not saved with the report: they are the provider's working store, and
+<p>No artifacts come back by default, so the report has no <code>artifacts:</code>
+frontmatter or <code>## Artifacts</code> section. The coordinator's <code>PLAN.md</code> is read by
+the grader inside the session but not saved with the report. The evidence
+files, around 200 a run, are downloaded and used for the evidence check and the
+citation list, but not saved either: they are the provider's working store, and
 the session keeps them. To save them too, name them with
 <code>artifact_include_globs</code> (<code>--param 'artifact_include_globs=*.md'</code> for all).
 The other artifact selection fields work as described in
@@ -4494,8 +4496,7 @@ The other artifact selection fields work as described in
 <li>The session's files are listed through the Files API (<code>scope_id</code> = session)
    and downloaded. <code>REPORT.md</code> is the report. Markdown files with evidence
    frontmatter are the evidence, and each one's first identifier (or URL) is a
-   citation. <code>PLAN.md</code>, and any file named by <code>artifact_include_globs</code>, become
-   artifacts. Files come back flat: <code>citations/hodges-1971.md</code> is listed as <code>hodges-1971.md</code>.
+   citation. Only files named by <code>artifact_include_globs</code> become artifacts. Files come back flat: <code>citations/hodges-1971.md</code> is listed as <code>hodges-1971.md</code>.
    Findings cards (<code>*.findings.md</code>) are never read as evidence, so a card
    cannot anchor its own quotes.</li>
 <li>If the evidence check fails, the failures are sent back for a repair turn,

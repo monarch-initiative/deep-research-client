@@ -4279,7 +4279,9 @@ judgment of how well.</p>
 <ul>
 <li><code>allowed_tools</code> defaults to a <strong>read-only research set</strong> (<code>["WebSearch", "WebFetch"]</code>),
   passed via <code>--allowedTools</code>. Tools not on the list are auto-denied (without
-  blocking the run), so the agent cannot edit files or run shell commands.</li>
+  blocking the run), so the agent cannot edit files or run shell commands.
+  Passing an empty value (e.g., <code>--param allowed_tools=</code>) sets an empty
+  allowlist (<code>[]</code>) rather than restoring the default.</li>
 <li><code>skip_permissions</code> defaults to <strong><code>False</code></strong>. Setting it <code>True</code> adds
   <code>--dangerously-skip-permissions</code>, which bypasses every permission check and
   <strong>makes <code>allowed_tools</code> a no-op</strong> (all tools become available). Only enable it

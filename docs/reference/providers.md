@@ -1706,6 +1706,13 @@ A citation the model wrote some other way stays unlinked, so a completed
 report can come back with fewer citations than it appears to make, or none;
 check `sources_cited` in `run_metadata`.
 
+The collected pages the report does not cite are listed, once each, as
+`sources_uncited` in `run_metadata`, each as `{title, url}` (`title` is empty
+when a page has none). They are kept because a small model often finds more
+than it uses, and a page it left out can still be worth reading. They are not
+citations: nothing in the report rests on them, so they are not in `citations`,
+the `--separate-citations` file, or the reference check.
+
 A run that fails or is cancelled raises an error, even when Studio saved a
 partial report. A run that exceeds `--timeout` is cancelled in Studio, so it
 does not go on using the GPU, and raises `ProviderTimeoutError`.

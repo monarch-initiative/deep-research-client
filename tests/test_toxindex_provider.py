@@ -1,9 +1,9 @@
 """Tests for the ToxIndex provider (issue #98).
 
 Default mode (``document-search``) queries ToxIndex's licensed Kiln document
-index via ``GET /v1/kiln/search``; finished Sage conversations can also be
-retrieved by ID via ``toxindex-conversation``. The parsing tests run on real
-recorded API payloads in ``tests/input/toxindex_search.json`` and
+index via ``POST /v1/tools/document_search``; finished Sage conversations can
+also be retrieved by ID via ``toxindex-conversation``. The parsing tests run on
+real recorded API payloads in ``tests/input/toxindex_search.json`` and
 ``tests/input/toxindex_conversation.json`` (no mocks).
 """
 
@@ -57,7 +57,7 @@ def conversation() -> SageMessages:
 
 @pytest.fixture
 def search_response() -> KilnSearchResponse:
-    """The recorded /kiln/search response, parsed as the provider parses the API's answer."""
+    """The recorded /tools/document_search response, parsed as the provider parses the API's answer."""
     return KilnSearchResponse.model_validate(json.loads(SEARCH_FILE.read_text(encoding="utf-8")))
 
 
@@ -315,7 +315,7 @@ def test_row_mappers_and_ndjson_handle_malformed_and_non_string_fields():
         "title": "Paper",
         "pmid": "",
         "publication_year": "2016a",
-        "doi": "10.1000/xyz",
+        "doi": "https://doi.org/10.1000/xyz",
         "is_retracted": "false",
     })
     assert works_meta is not None
@@ -323,6 +323,11 @@ def test_row_mappers_and_ndjson_handle_malformed_and_non_string_fields():
     assert works_meta.publication_year is None
     assert works_meta.is_retracted is None
     assert works_meta.doi == "10.1000/xyz"
+    assert works_meta.resolvable_url() == "https://doi.org/10.1000/xyz"
+
+    str_pmid_meta = _works_row_to_metadata({"title": "Str PMID", "pmid": "37213006"})
+    assert str_pmid_meta is not None
+    assert str_pmid_meta.pmid == 37213006
 
     sccs_mapped = _sccs_row_to_metadata({
         "document_sha256": "C" * 64,

@@ -212,6 +212,19 @@ class KilnPublicationMetadata(BaseModel):
     url: Optional[str] = None
     is_retracted: Optional[bool] = None
 
+    @field_validator("doi", mode="before")
+    @classmethod
+    def _normalize_doi(cls, value: Any) -> Optional[str]:
+        """Strip URL or ``doi:`` prefixes so DOIs deduplicate and link cleanly."""
+        if not isinstance(value, str):
+            return None
+        cleaned = value.strip()
+        for prefix in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:"):
+            if cleaned.casefold().startswith(prefix):
+                cleaned = cleaned[len(prefix) :].strip()
+                break
+        return cleaned or None
+
     def canonical_id(self) -> Optional[str]:
         """Return the highest-priority resolvable publication ID for deduplication.
 
@@ -742,6 +755,16 @@ def _crawler_lookup_sql(shas_by_brick: dict[str, list[str]]) -> Optional[str]:
     return " UNION ALL ".join(selects) + f" LIMIT {max(20, total * 2)}"
 
 
+def _parse_pmid(value: Any) -> Optional[int]:
+    """Parse a positive integer PMID from an int or all-digit string."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        parsed = int(value.strip())
+        return parsed if parsed > 0 else None
+    return None
+
+
 def _works_row_to_metadata(row: dict[str, Any]) -> Optional[KilnPublicationMetadata]:
     """Convert one ``lit_works__work`` row into :class:`KilnPublicationMetadata`."""
     try:
@@ -751,7 +774,7 @@ def _works_row_to_metadata(row: dict[str, Any]) -> Optional[KilnPublicationMetad
             publication_year=_extract_year(row.get("publication_year")),
             venue_name=row.get("venue_name") or None,
             doi=row.get("doi") or None,
-            pmid=row.get("pmid") if isinstance(row.get("pmid"), int) else None,
+            pmid=_parse_pmid(row.get("pmid")),
             pmcid=row.get("pmcid") or None,
             openalex=row.get("openalex") or None,
             url=row.get("oa_url") or None,
@@ -959,7 +982,8 @@ def kiln_search_result(
         )
     else:
         for idx, (doc, meta, bricks, passages) in enumerate(deduped, start=1):
-            heading = (meta.title if meta and meta.title else doc.name)
+            raw_heading = meta.title if meta and meta.title else doc.name
+            heading = _WHITESPACE_RE.sub(" ", raw_heading).strip()
             lines.append(f"## {idx}. {heading}")
 
             if meta and meta.resolvable_ids():

@@ -39,7 +39,7 @@ deep-research-client research [OPTIONS] [QUERY]
 | `--cache-dir PATH` | Override cache directory (default: `~/.deep_research_cache`) |
 | `--template PATH` | Template file with variable placeholders |
 | `--var TEXT` | Template variable as `key=value` (repeatable) |
-| `--param TEXT` | Provider-specific parameter as `key=value` (repeatable) |
+| `--param TEXT` | Provider-specific parameter as `key=value` (repeatable; list-typed params accept `a,b`, a JSON list, or repeated flags) |
 | `--base-url TEXT` | Custom base URL for API endpoint |
 | `--use-cborg` | Use CBORG proxy (`api.cborg.lbl.gov`) |
 | `--api-key-env TEXT` | Environment variable name for API key |

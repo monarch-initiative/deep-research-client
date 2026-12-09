@@ -1676,28 +1676,55 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#toxindex-sage-stub-with-retrieval" class="md-nav__link">
+  <a href="#toxindex-document-search-sage-retrieval" class="md-nav__link">
     <span class="md-ellipsis">
-      ToxIndex Sage (Stub, with retrieval)
+      ToxIndex (Document Search &amp; Sage Retrieval)
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="ToxIndex Sage (Stub, with retrieval)">
+    <nav class="md-nav" aria-label="ToxIndex (Document Search &amp; Sage Retrieval)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#why-it-is-a-stub" class="md-nav__link">
+  <a href="#modes" class="md-nav__link">
     <span class="md-ellipsis">
-      Why it is a stub
+      Modes
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#what-works" class="md-nav__link">
+  <a href="#setup-usage" class="md-nav__link">
     <span class="md-ellipsis">
-      What works
+      Setup &amp; usage
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#writing-succinct-search-prompts" class="md-nav__link">
+    <span class="md-ellipsis">
+      Writing succinct search prompts
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#parameters-toxindexparams" class="md-nav__link">
+    <span class="md-ellipsis">
+      Parameters (ToxIndexParams)
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#retrieving-sage-conversations" class="md-nav__link">
+    <span class="md-ellipsis">
+      Retrieving Sage conversations
     </span>
   </a>
   
@@ -3098,28 +3125,55 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#toxindex-sage-stub-with-retrieval" class="md-nav__link">
+  <a href="#toxindex-document-search-sage-retrieval" class="md-nav__link">
     <span class="md-ellipsis">
-      ToxIndex Sage (Stub, with retrieval)
+      ToxIndex (Document Search &amp; Sage Retrieval)
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="ToxIndex Sage (Stub, with retrieval)">
+    <nav class="md-nav" aria-label="ToxIndex (Document Search &amp; Sage Retrieval)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#why-it-is-a-stub" class="md-nav__link">
+  <a href="#modes" class="md-nav__link">
     <span class="md-ellipsis">
-      Why it is a stub
+      Modes
     </span>
   </a>
   
 </li>
         
           <li class="md-nav__item">
-  <a href="#what-works" class="md-nav__link">
+  <a href="#setup-usage" class="md-nav__link">
     <span class="md-ellipsis">
-      What works
+      Setup &amp; usage
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#writing-succinct-search-prompts" class="md-nav__link">
+    <span class="md-ellipsis">
+      Writing succinct search prompts
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#parameters-toxindexparams" class="md-nav__link">
+    <span class="md-ellipsis">
+      Parameters (ToxIndexParams)
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#retrieving-sage-conversations" class="md-nav__link">
+    <span class="md-ellipsis">
+      Retrieving Sage conversations
     </span>
   </a>
   
@@ -3596,9 +3650,9 @@
 </tr>
 <tr>
 <td>ToxIndex</td>
-<td>(stub - no submit API yet; <code>TOXINDEX_API_KEY</code> for retrieval)</td>
-<td>Chemical safety and toxicology agent (Sage), cited to tool calls</td>
-<td>n/a</td>
+<td><code>TOXINDEX_API_KEY</code></td>
+<td>Toxicology &amp; regulatory document search (Kiln), plus Sage conversation retrieval</td>
+<td>Fast</td>
 </tr>
 </tbody>
 </table>
@@ -3718,7 +3772,7 @@ and the value is recorded in the report's <code>provider_config.timeout</code>.<
 </tr>
 <tr>
 <td>ToxIndex</td>
-<td>Timeout on each HTTP request (retrieval and <code>providers --check</code>; research is a stub)</td>
+<td>Timeout on each HTTP request (<code>document-search</code>, conversation retrieval, and <code>providers --check</code>)</td>
 <td>60 s</td>
 </tr>
 <tr>
@@ -4722,38 +4776,75 @@ card's <code>limitations</code> say so explicitly.</p>
 <p>Once an API is published, only the body of <code>providers/deeper_med.py</code> needs to
 change.</p>
 <hr />
-<h2 id="toxindex-sage-stub-with-retrieval">ToxIndex Sage (Stub, with retrieval)</h2>
+<h2 id="toxindex-document-search-sage-retrieval">ToxIndex (Document Search &amp; Sage Retrieval)</h2>
 <p><a href="https://toxindex.com">ToxIndex</a> (Insilica) is a <strong>toxicology-specific</strong>
-platform. Its conversational agent, Sage, answers chemical safety and hazard
-questions over curated toxicology datasets, a regulatory document index and
-structure-based predictors, citing every claim to the tool call behind it. It
-is not a general literature research agent.</p>
-<h3 id="why-it-is-a-stub">Why it is a stub</h3>
-<p>ToxIndex's bearer-authenticated API (<code>https://platform.toxindex.com/v1</code>,
-OpenAPI at <code>/v1/openapi.json</code>) can <strong>read</strong> a Sage conversation but cannot
-<strong>start</strong> one, as of 2026-10-28:</p>
-<ul>
-<li>the REST spec has no route that sends a message to Sage;</li>
-<li>the A2A endpoint its agent card advertises (<code>/a2a</code>) accepts the key and then
-  answers every JSON-RPC method (<code>message/send</code>, <code>message/stream</code>, <code>tasks/get</code>)
-  with <code>501 {"error": "not implemented"}</code>.</li>
-</ul>
-<p>So <code>research()</code> raises <code>NotImplementedError</code> and <code>is_available()</code> is always
-<code>False</code>. The class declares <code>stub_reason</code>, not <code>credential_env_var</code>, because
-setting the key does not make research work. Once a submit route ships, swap
-the two and fill in <code>research()</code>.</p>
-<h3 id="what-works">What works</h3>
+platform serving curated toxicology datasets (Kiln), a regulatory and
+scientific document index, live predictions (ToxJobs), and a conversational
+agent (Sage).</p>
+<h3 id="modes">Modes</h3>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Aliases</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>document-search</code> <em>(default)</em></td>
+<td><code>document_search</code>, <code>kiln-search</code>, <code>search</code>, <code>toxindex</code></td>
+<td>Full-text search over licensed Kiln document bricks (<code>POST /v1/tools/document_search</code>), resolving publication IDs (PMID, PMCID, DOI, OpenAlex) and agency URLs with SHA-256 provenance</td>
+</tr>
+<tr>
+<td><code>sage</code></td>
+<td><code>toxindex-sage</code></td>
+<td>Retrieval only (<code>toxindex-conversation &lt;id&gt;</code>). Calling <code>research()</code> with <code>--model sage</code> raises <code>NotImplementedError</code> because ToxIndex's A2A endpoint (<code>/a2a</code>) still returns <code>501 {"error": "not implemented"}</code> as of 2026-12-08</td>
+</tr>
+</tbody>
+</table>
+<h3 id="setup-usage">Setup &amp; usage</h3>
 <pre><code class="language-bash">export TOXINDEX_API_KEY=&quot;your-key&quot;   # minted at https://platform.toxindex.com/settings/keys
 # Optional: another API root (defaults to https://platform.toxindex.com/v1)
 # export TOXINDEX_BASE_URL=&quot;https://platform.toxindex.com/v1&quot;
 
-# Verify the key (GET /whoami). Reports UNREACHABLE even when the key is
-# accepted, since Sage cannot take work over the API yet; the detail says which.
+# Verify the key (GET /whoami)
 deep-research-client providers --check --provider toxindex
 
+# Search licensed Kiln toxicology &amp; regulatory documents
+deep-research-client research &quot;bisphenol A genotoxicity&quot; --provider toxindex --output tox-report.md
+
+# Restrict to specific Kiln bricks or cap results
+deep-research-client research &quot;carbamate cholinesterase inhibition&quot; \
+  --provider toxindex --param limit=10 --param bricks=lit-pmc,sccs-opinions
+
 # Ask Sage in the web app, then fetch the finished conversation as a report
-deep-research-client toxindex-conversation &lt;conversation-id&gt; --output report.md
+deep-research-client toxindex-conversation &lt;conversation-id&gt; --output sage-report.md
 </code></pre>
+<h3 id="writing-succinct-search-prompts">Writing succinct search prompts</h3>
+<p>ToxIndex's <code>POST /v1/tools/document_search</code> performs full-text search across every term in the query
+string. Short, focused prompts (~2–15 words naming a substance, endpoint, or
+disease, e.g. <code>"bisphenol A genotoxicity"</code> or
+<code>"contact dermatitis pathophysiology molecular mechanisms"</code>) give the best
+recall and fastest responses.</p>
+<p>Long structured Markdown prompts (such as DisMech disease templates) contain
+section headers and formatting instructions that drop full-text recall to zero
+if sent verbatim. <code>ToxIndexProvider</code> automatically condenses structured
+Markdown prompts before calling <code>POST /v1/tools/document_search</code> — stripping YAML frontmatter,
+template boilerplate, placeholder fields like <code>(if available)</code>, and
+formatting/output sections, and truncating at a word boundary to
+<code>query_char_limit</code> (default <code>160</code> characters). Both the original query and the
+condensed <code>search_query</code> actually sent are recorded in the report frontmatter
+under <code>run_metadata</code>.</p>
+<h3 id="parameters-toxindexparams">Parameters (<code>ToxIndexParams</code>)</h3>
+<ul>
+<li><code>limit</code> (int, default <code>20</code>, range <code>1..100</code>): maximum matching documents to return.</li>
+<li><code>bricks</code> (list of strings or comma-separated string, optional): Kiln brick
+  slugs to restrict search to; omit to search every licensed brick.</li>
+<li><code>query_char_limit</code> (int, default <code>160</code>, range <code>20..500</code>): maximum characters
+  sent to <code>POST /v1/tools/document_search</code> after query condensation.</li>
+</ul>
+<h3 id="retrieving-sage-conversations">Retrieving Sage conversations</h3>
 <p>The conversation id is in the ToxIndex app's URL. From Python:</p>
 <pre><code class="language-python">import asyncio
 from deep_research_client.models import ProviderConfig

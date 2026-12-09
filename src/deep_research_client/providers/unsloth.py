@@ -76,13 +76,13 @@ __all__ = [
     "UNSLOTH_DEFAULT_BASE_URL",
     "UnslothProvider",
     "cited_sources",
-    "uncited_sources",
     "link_bare_citations",
     "loaded_chat_models",
     "loaded_model",
     "run_result",
     "sends_key_unencrypted",
     "studio_root",
+    "uncited_sources",
 ]
 
 #: Where Studio's desktop app listens unless told otherwise.

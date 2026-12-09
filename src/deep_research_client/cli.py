@@ -272,11 +272,13 @@ def _parse_cli_params(
             if uses_default_list_coercion(provider_name, key):
                 prev = parsed[key]
                 prev_list = parse_list_param(prev) if isinstance(prev, str) else prev
-                parsed[key] = [*prev_list, *parse_list_param(value)]
+                combined = [*prev_list, *parse_list_param(value)]
+                parsed[key] = "" if not combined else combined
             else:
                 parsed[key] = f"{parsed[key]},{value}"
         else:
-            logger.warning("--param %s given more than once; using last value", key)
+            if provider_name:
+                logger.warning("--param %s given more than once; using last value", key)
             parsed[key] = value
     return parsed
 
@@ -921,7 +923,7 @@ def research(
     var: Annotated[Optional[List[str]], typer.Option(
         help="Template variable as 'key=value' (can be used multiple times)")] = None,
     param: Annotated[Optional[List[str]], typer.Option(
-        help="Provider-specific parameter as 'key=value' (repeatable; list-typed params accept 'a,b', a JSON list, or repeated flags)")] = None,
+        help="Provider-specific parameter as 'key=value' (repeatable; list-typed params accept 'a,b', a JSON list, or repeated flags; artifact_* fields are comma-separated only)")] = None,
     timeout: Annotated[Optional[int], typer.Option(
         "--timeout", min=1, help="Timeout in seconds for the chosen provider, replacing its default. What it limits differs per provider (a gap between streamed chunks, a whole-run deadline, a limit per code execution); the run logs which, and docs/reference/providers.md lists them. Not applied to a fallback provider")] = None,
     base_url: Annotated[Optional[str], typer.Option(
@@ -1095,6 +1097,14 @@ def research(
     if cache_dir:
         cache_config.directory = str(cache_dir)
         logger.debug(f"Using custom cache directory: {cache_dir}")
+
+    # Validate basic --param syntax before resolving provider options so syntax
+    # errors fail immediately without initializing a preliminary client.
+    if param:
+        for param_str in param:
+            if "=" not in param_str:
+                _error(f"Invalid parameter format: '{param_str}'. Use 'key=value'")
+                raise typer.Exit(1)
 
     effective_options = _effective_research_options(
         provider=provider,

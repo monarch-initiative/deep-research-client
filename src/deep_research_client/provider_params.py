@@ -2,7 +2,7 @@
 
 import json
 import types
-from typing import Any, Dict, List, Literal, Optional, Type, Union, get_args, get_origin
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Type, Union, get_args, get_origin
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 from .artifact_selection import DEFAULT_MAX_BYTES, split_name_list
@@ -59,13 +59,26 @@ def parse_list_param(value: str) -> list[Any]:
 def _has_before_field_validator(cls: type[BaseModel], field_name: str) -> bool:
     """Return True if ``cls`` defines a ``mode='before'`` field validator for ``field_name``."""
     return any(
-        dec.info.mode == "before" and field_name in dec.info.fields
+        dec.info.mode == "before"
+        and (field_name in dec.info.fields or "*" in dec.info.fields)
         for dec in cls.__pydantic_decorators__.field_validators.values()
+    )
+
+
+def _compute_coercible_list_fields(cls: type[BaseModel]) -> frozenset[str]:
+    """Return field names on ``cls`` eligible for default string-to-list coercion."""
+    return frozenset(
+        field_name
+        for field_name, field_info in cls.model_fields.items()
+        if _is_list_annotation(field_info.annotation)
+        and not _has_before_field_validator(cls, field_name)
     )
 
 
 class BaseProviderParams(BaseModel):
     """Base provider parameters that all providers can accept."""
+
+    _coercible_list_fields: ClassVar[frozenset[str]] = frozenset()
 
     model: Optional[str] = Field(
         default=None, description="Model to use for this provider")
@@ -88,6 +101,11 @@ class BaseProviderParams(BaseModel):
         validate_assignment=True  # Validate on assignment
     )
 
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        cls._coercible_list_fields = _compute_coercible_list_fields(cls)
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_list_fields(cls, data: Any) -> Any:
@@ -96,21 +114,18 @@ class BaseProviderParams(BaseModel):
             return data
         updated: Optional[dict[str, Any]] = None
         for field_name, value in data.items():
-            if not isinstance(value, str):
+            if not isinstance(value, str) or field_name not in cls._coercible_list_fields:
                 continue
-            field_info = cls.model_fields.get(field_name)
-            if (
-                field_info is None
-                or not _is_list_annotation(field_info.annotation)
-                or _has_before_field_validator(cls, field_name)
-            ):
-                continue
+            field_info = cls.model_fields[field_name]
             if updated is None:
                 updated = dict(data)
             parsed = parse_list_param(value)
             # Preserve None for Optional[List[...]] fields whose default is None.
             updated[field_name] = None if not parsed and field_info.default is None else parsed
         return updated if updated is not None else data
+
+
+BaseProviderParams._coercible_list_fields = _compute_coercible_list_fields(BaseProviderParams)
 
 
 class PerplexityParams(BaseProviderParams):
@@ -1195,6 +1210,23 @@ def is_list_param_field(provider_name: str, field_name: str) -> bool:
     if field_info is None:
         return False
     return _is_list_annotation(field_info.annotation)
+
+
+def uses_default_list_coercion(provider_name: str, field_name: str) -> bool:
+    """Return True if ``field_name`` uses :class:`BaseProviderParams` default list coercion.
+
+    Returns False for list fields that define their own ``mode='before'``
+    field validator (such as ``ArtifactSelectionParams.artifact_include_globs``).
+
+    >>> uses_default_list_coercion("mock", "allowed_domains")
+    True
+    >>> uses_default_list_coercion("openscientist", "artifact_include_globs")
+    False
+    """
+    params_class = PROVIDER_PARAMS_REGISTRY.get(provider_name)
+    if params_class is None:
+        return False
+    return field_name in params_class._coercible_list_fields
 
 
 def create_provider_params(

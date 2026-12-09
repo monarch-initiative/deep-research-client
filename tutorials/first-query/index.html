@@ -1331,10 +1331,10 @@
 <p>Complete <a href="../getting-started/">Getting Started</a> first.</p>
 <h2 id="run-a-research-query">Run a Research Query</h2>
 <p>Let's research a topic in depth:</p>
-<pre><code class="language-bash">deep-research-client research &quot;Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation&quot;
+<pre><code class="language-bash">deep-research-client research &quot;Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation&quot; --provider perplexity
 </code></pre>
 <p>Or using uvx without installation:</p>
-<pre><code class="language-bash">uvx deep-research-client research &quot;Analyze recent clinical trial evidence for SGLT2 inhibitors in heart failure treatment&quot;
+<pre><code class="language-bash">uvx deep-research-client research &quot;Analyze recent clinical trial evidence for SGLT2 inhibitors in heart failure treatment&quot; --provider perplexity
 </code></pre>
 <h2 id="understanding-the-output">Understanding the Output</h2>
 <p>The output is Markdown with YAML frontmatter containing metadata:</p>
@@ -1371,10 +1371,11 @@ CFAP300 (Cilia and Flagella Associated Protein 300) is a protein-coding gene...
 </ul>
 <h2 id="save-to-a-file">Save to a File</h2>
 <p>Save the research report:</p>
-<pre><code class="language-bash">deep-research-client research &quot;Review mechanisms of resistance to checkpoint inhibitor immunotherapy in solid tumors&quot; --output immunotherapy-resistance.md
+<pre><code class="language-bash">deep-research-client research &quot;Review mechanisms of resistance to checkpoint inhibitor immunotherapy in solid tumors&quot; --provider perplexity --output immunotherapy-resistance.md
 </code></pre>
 <p>Save citations to a separate file:</p>
 <pre><code class="language-bash">deep-research-client research &quot;Analyze the role of gut microbiome in neurodegenerative diseases&quot; \
+  --provider perplexity \
   --output microbiome-neurodegeneration.md \
   --separate-citations
 </code></pre>
@@ -1401,10 +1402,10 @@ deep-research-client research &quot;Summarize recent papers on protein language 
 <h2 id="check-the-cache">Check the Cache</h2>
 <p>If you run the same query twice, the second time is instant:</p>
 <pre><code class="language-bash"># First run - calls the API (may take minutes for deep research)
-deep-research-client research &quot;Review evidence for ketogenic diet in epilepsy treatment&quot;
+deep-research-client research &quot;Review evidence for ketogenic diet in epilepsy treatment&quot; --provider perplexity
 
 # Second run - returns cached result immediately
-deep-research-client research &quot;Review evidence for ketogenic diet in epilepsy treatment&quot;
+deep-research-client research &quot;Review evidence for ketogenic diet in epilepsy treatment&quot; --provider perplexity
 </code></pre>
 <p>List your cached queries:</p>
 <pre><code class="language-bash">deep-research-client list-cache

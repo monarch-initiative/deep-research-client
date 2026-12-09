@@ -1607,7 +1607,7 @@
 3. Expression patterns
 </code></pre>
 <h3 id="use-the-template">Use the Template</h3>
-<pre><code class="language-bash">deep-research-client research \
+<pre><code class="language-bash">deep-research-client research --provider openai \
   --template gene_research.md \
   --var &quot;gene=TP53&quot; \
   --var &quot;organism=human&quot;
@@ -1647,7 +1647,7 @@ Focus on:
 {% endif %}
 </code></pre>
 <p>Use it:</p>
-<pre><code class="language-bash">deep-research-client research \
+<pre><code class="language-bash">deep-research-client research --provider openai \
   --template research.md.j2 \
   --var &quot;topic=quantum computing&quot; \
   --var &quot;context=healthcare&quot; \
@@ -1713,7 +1713,7 @@ Emphasize discoveries from {{year}} onwards.
 {% endif %}
 </code></pre>
 <p>Usage:</p>
-<pre><code class="language-bash">deep-research-client research \
+<pre><code class="language-bash">deep-research-client research --provider openai \
   --template gene_template.md.j2 \
   --var &quot;gene=BRCA1&quot; \
   --var &quot;include_function=true&quot; \
@@ -1731,7 +1731,7 @@ Include:
 4. Comparison with alternatives
 </code></pre>
 <p>Usage:</p>
-<pre><code class="language-bash">deep-research-client research \
+<pre><code class="language-bash">deep-research-client research --provider openai \
   --template drug_template.md \
   --var &quot;drug_name=metformin&quot; \
   --var &quot;condition=type 2 diabetes&quot;

@@ -1361,10 +1361,10 @@ pip install deep-research-client
 export PERPLEXITY_API_KEY=&quot;your-key&quot;
 
 # Run a research query
-deep-research-client research &quot;Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation&quot;
+deep-research-client research &quot;Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation&quot; --provider perplexity
 </code></pre>
 <p>Or run without installation:</p>
-<pre><code class="language-bash">uvx deep-research-client research &quot;Analyze recent advances in solid-state battery technology for electric vehicles, focusing on materials science breakthroughs since 2023&quot;
+<pre><code class="language-bash">uvx deep-research-client research &quot;Analyze recent advances in solid-state battery technology for electric vehicles, focusing on materials science breakthroughs since 2023&quot; --provider perplexity
 </code></pre>
 <h2 id="features">Features</h2>
 <ul>
@@ -1444,14 +1444,14 @@ deep-research-client research &quot;Research the human CFAP300 gene including mo
 <li><a href="explanation/architecture/">Architecture</a> - How the tool works</li>
 </ul>
 <h2 id="common-commands">Common Commands</h2>
-<pre><code class="language-bash"># Research with default provider
-deep-research-client research &quot;Review the current evidence on microplastics in human tissue and potential health implications&quot;
+<pre><code class="language-bash"># Research with a specific provider (omit --provider only inside an active Claude Code session)
+deep-research-client research &quot;Review the current evidence on microplastics in human tissue and potential health implications&quot; --provider perplexity
 
 # Use specific provider for scientific literature
 deep-research-client research &quot;Summarize mechanisms of ferroptosis in cancer therapy&quot; --provider edison
 
 # Save comprehensive report to file
-deep-research-client research &quot;Analyze the state of nuclear fusion research including ITER progress and private sector developments&quot; --output fusion-report.md
+deep-research-client research &quot;Analyze the state of nuclear fusion research including ITER progress and private sector developments&quot; --provider openai --output fusion-report.md
 
 # List available providers
 deep-research-client providers

@@ -5424,7 +5424,7 @@ does not go on using the GPU, and raises <code>ProviderTimeoutError</code>.</p>
 <li><strong>Speed</strong>: Depends on the model and hardware. For scale: 1–2 minutes with the tested model (Gemma 4 E4B, <code>UD-Q4_K_XL</code>) on an 8 GB laptop GPU</li>
 <li><strong>Auth</strong>: A Studio API key</li>
 <li><strong>Fallback</strong>: Never chosen by <code>--fallback</code> on its own; name it with <code>--fallback-provider unsloth</code></li>
-<li><strong>Default</strong>: Registered last among the providers that do real research, so with no <code>--provider</code> it runs only when nothing else is configured</li>
+<li><strong>Default</strong>: Must be named with <code>--provider unsloth</code> (only <code>claude_code</code> inside an active Claude Code session runs without <code>--provider</code>)</li>
 </ul>
 <h3 id="limitations_7">Limitations</h3>
 <ul>

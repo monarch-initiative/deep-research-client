@@ -1435,7 +1435,7 @@
 <pre><code class="language-bash">export CBORG_API_KEY=&quot;your-cborg-key&quot;
 </code></pre>
 <h3 id="usage">Usage</h3>
-<pre><code class="language-bash">deep-research-client research &quot;Quantum computing advances&quot; --use-cborg
+<pre><code class="language-bash">deep-research-client research &quot;Quantum computing advances&quot; --provider openai --use-cborg
 </code></pre>
 <p>The <code>--use-cborg</code> flag automatically:</p>
 <ul>
@@ -1447,7 +1447,7 @@
 <h3 id="azure-openai">Azure OpenAI</h3>
 <pre><code class="language-bash">export AZURE_OPENAI_KEY=&quot;your-azure-key&quot;
 
-deep-research-client research &quot;AI trends&quot; \
+deep-research-client research &quot;AI trends&quot; --provider openai \
   --base-url https://your-resource.openai.azure.com \
   --api-key-env AZURE_OPENAI_KEY
 </code></pre>
@@ -1457,14 +1457,14 @@ litellm --port 4000
 
 # Use it
 export LITELLM_API_KEY=&quot;your-key&quot;
-deep-research-client research &quot;ML developments&quot; \
+deep-research-client research &quot;ML developments&quot; --provider openai \
   --base-url http://localhost:4000 \
   --api-key-env LITELLM_API_KEY
 </code></pre>
 <h3 id="openrouter">OpenRouter</h3>
 <pre><code class="language-bash">export OPENROUTER_API_KEY=&quot;your-key&quot;
 
-deep-research-client research &quot;Technology review&quot; \
+deep-research-client research &quot;Technology review&quot; --provider openai \
   --base-url https://openrouter.ai/api/v1 \
   --api-key-env OPENROUTER_API_KEY
 </code></pre>
@@ -1484,7 +1484,7 @@ cborg_config = {
 }
 
 client = DeepResearchClient(provider_configs=cborg_config)
-result = client.research(&quot;Latest AI developments&quot;)
+result = client.research(&quot;Latest AI developments&quot;, provider=&quot;openai&quot;)
 </code></pre>
 <h2 id="options-reference">Options Reference</h2>
 <table>
@@ -1514,17 +1514,17 @@ result = client.research(&quot;Latest AI developments&quot;)
 <p>Keep personal key for direct access, use CBORG for institutional work:</p>
 <pre><code class="language-bash"># Personal
 export OPENAI_API_KEY=&quot;sk-personal-key&quot;
-deep-research-client research &quot;Personal project&quot;
+deep-research-client research &quot;Personal project&quot; --provider openai
 
 # Institutional
 export CBORG_API_KEY=&quot;cborg-institutional-key&quot;
-deep-research-client research &quot;Lab project&quot; --use-cborg
+deep-research-client research &quot;Lab project&quot; --provider openai --use-cborg
 </code></pre>
 <h3 id="multi-provider-gateway">Multi-Provider Gateway</h3>
 <p>Use LiteLLM to access multiple providers through one interface:</p>
 <pre><code class="language-bash">litellm --port 4000
 
-deep-research-client research &quot;Research query&quot; \
+deep-research-client research &quot;Research query&quot; --provider openai \
   --base-url http://localhost:4000 \
   --api-key-env LITELLM_API_KEY
 </code></pre>

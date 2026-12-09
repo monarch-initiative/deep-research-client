@@ -2670,7 +2670,7 @@
 <tbody>
 <tr>
 <td><code>--provider TEXT</code></td>
-<td>Provider to use. <code>--help</code> names every registered provider, derived from the registry rather than restated here</td>
+<td>Provider to use (defaults to <code>claude_code</code> inside an active Claude Code session; required otherwise). <code>--help</code> names every registered provider</td>
 </tr>
 <tr>
 <td><code>--model TEXT</code></td>
@@ -2678,7 +2678,7 @@
 </tr>
 <tr>
 <td><code>--fallback</code></td>
-<td>If the chosen provider cannot do the work, try the other configured providers instead, in registration order (off by default)</td>
+<td>If the chosen provider cannot do the work, try the other configured providers instead, in registration order (off by default; does not pick a starting provider on its own outside a Claude Code session)</td>
 </tr>
 <tr>
 <td><code>--fallback-provider TEXT</code></td>
@@ -2828,7 +2828,7 @@
 <p>A validator that fails is still recorded in the report, so the saved file shows that validation was requested and did not complete, not only stderr and the exit code. Its frontmatter key holds <code>status: failed</code>, the error, and <code>needs_review: true</code>, with no counts, and its section says the citations or terms were not checked. The run still exits <code>3</code>, unless writing the record into the file fails: like any failure to write the validation results, that exits <code>1</code>. Before this, a run in which both validators failed skipped that write and exited <code>3</code>; a script that branches on <code>3</code> should treat <code>1</code> there as a failed run too. Re-running <code>validate-references --in-place</code> or <code>validate-terms --in-place</code> on the file replaces the record with real results. See <a href="../../how-to/validate-references/#when-validation-fails">when validation fails</a>.</p>
 <h4 id="examples">Examples</h4>
 <pre><code class="language-bash"># Research a gene with comprehensive information
-deep-research-client research &quot;Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation&quot;
+deep-research-client research &quot;Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation&quot; --provider perplexity
 
 # Use specific provider and model for tech research
 deep-research-client research &quot;Analyze current approaches to federated learning for privacy-preserving machine learning&quot; \
@@ -2837,15 +2837,18 @@ deep-research-client research &quot;Analyze current approaches to federated lear
 
 # Save comprehensive report to file
 deep-research-client research &quot;Review the evidence on long-term effects of COVID-19 on cardiovascular health&quot; \
+  --provider openai \
   --output long-covid-cardio.md
 
 # Separate citations file
 deep-research-client research &quot;Survey ethical considerations in clinical AI deployment&quot; \
+  --provider openai \
   --output ai-ethics.md \
   --separate-citations
 
 # Use template
 deep-research-client research \
+  --provider openai \
   --template template.md \
   --var &quot;gene=TP53&quot; \
   --var &quot;organism=human&quot;
@@ -2857,13 +2860,13 @@ deep-research-client research &quot;Medical research&quot; \
   --param &quot;search_recency_filter=week&quot;
 
 # Skip cache
-deep-research-client research &quot;Current events&quot; --no-cache
+deep-research-client research &quot;Current events&quot; --provider openai --no-cache
 
 # Use CBORG proxy
-deep-research-client research &quot;Quantum computing&quot; --use-cborg
+deep-research-client research &quot;Quantum computing&quot; --provider openai --use-cborg
 
 # Add publication-style metadata
-deep-research-client research &quot;CFAP300 gene function&quot; \
+deep-research-client research &quot;CFAP300 gene function&quot; --provider openai \
   --title &quot;CFAP300 Gene Function Review&quot; \
   --author &quot;Jane Doe&quot; \
   --keyword &quot;genetics&quot; \
@@ -2871,7 +2874,7 @@ deep-research-client research &quot;CFAP300 gene function&quot; \
   --contributor &quot;John Smith&quot;
 
 # Custom endpoint
-deep-research-client research &quot;AI&quot; \
+deep-research-client research &quot;AI&quot; --provider openai \
   --base-url https://api.example.com \
   --api-key-env CUSTOM_API_KEY
 
@@ -2883,12 +2886,12 @@ deep-research-client research &quot;CRISPR delivery&quot; \
   --provider falcon --fallback-provider openai --fallback-provider perplexity
 
 # Check every cited identifier before trusting the report
-deep-research-client research &quot;Statins and myopathy risk&quot; \
+deep-research-client research &quot;Statins and myopathy risk&quot; --provider openai \
   --output statins.md \
   --validate-references
 
 # Check that the ontology terms it cites are the terms it names them as
-deep-research-client research &quot;Marfan syndrome surveillance&quot; \
+deep-research-client research &quot;Marfan syndrome surveillance&quot; --provider openai \
   --output marfan.md \
   --validate-terms
 </code></pre>

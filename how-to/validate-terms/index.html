@@ -1545,6 +1545,7 @@ ontology_adapters:
   NCIT: &quot;&quot;                    # named in the prompt, but not checked
 </code></pre>
 <pre><code class="language-bash">deep-research-client research &quot;Marfan syndrome surveillance&quot; \
+  --provider openai \
   --output marfan.md \
   --ontology-config ontologies.yaml
 </code></pre>
@@ -1572,6 +1573,7 @@ same way, for instance to recover the section after a network failure.</p>
 <p><code>--validate-terms</code> checks every CURIE the report cites, from any ontology, and asks the
 provider for nothing:</p>
 <pre><code class="language-bash">deep-research-client research &quot;Marfan syndrome surveillance&quot; \
+  --provider openai \
   --output marfan.md \
   --validate-terms
 </code></pre>

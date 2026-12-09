@@ -1643,7 +1643,7 @@ that discusses reference validation in its body and then continues with another 
 keeps everything.</p>
 <h2 id="validate-as-part-of-the-research-run">Validate as part of the research run</h2>
 <p>This happens by default:</p>
-<pre><code class="language-bash">deep-research-client research &quot;Statins and myopathy risk&quot; --output statins.md
+<pre><code class="language-bash">deep-research-client research &quot;Statins and myopathy risk&quot; --provider openai --output statins.md
 </code></pre>
 <p>The saved report gains both a <code>## Reference Validation</code> section and a frontmatter summary:</p>
 <pre><code class="language-yaml">reference_validation:
@@ -1892,7 +1892,7 @@ place of the article).</p>
 <p>Pass the trust option to use every entry already in the cache exactly as it is on disk.
 References not yet cached are still fetched and written, so a run adds new files and
 leaves the committed ones alone:</p>
-<pre><code class="language-bash">deep-research-client research &quot;...&quot; --validation-cache-dir references_cache --validation-trust-cache
+<pre><code class="language-bash">deep-research-client research &quot;...&quot; --provider openai --validation-cache-dir references_cache --validation-trust-cache
 deep-research-client validate-references report.md --cache-dir references_cache --trust-cache
 deep-research-client claims verify report.claims.json --check-citations --cache references_cache --trust-cache
 </code></pre>
@@ -1907,7 +1907,7 @@ the entry is served as it is.</p>
 <pre><code class="language-python">from deep_research_client import DeepResearchClient, ReferenceValidator
 
 client = DeepResearchClient()
-result = client.research(&quot;Statins and myopathy risk&quot;)
+result = client.research(&quot;Statins and myopathy risk&quot;, provider=&quot;openai&quot;)
 
 validator = ReferenceValidator(cache_dir=&quot;references_cache&quot;, email=&quot;you@example.org&quot;)
 report = validator.validate_result(result)

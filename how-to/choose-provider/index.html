@@ -579,6 +579,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#default-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      Default Provider
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-available-models" class="md-nav__link">
     <span class="md-ellipsis">
       Check Available Models
@@ -1433,6 +1442,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#default-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      Default Provider
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-available-models" class="md-nav__link">
     <span class="md-ellipsis">
       Check Available Models
@@ -1821,12 +1839,17 @@ since that one is fail-closed by design.</p>
 <code>--fallback</code> on its own: a provider that invents its reports is excluded from
 the automatic ordering, so a real run that runs out of credits fails rather
 than quietly handing you a fabricated report.</p>
-<p><code>claude_managed</code> is left out of the automatic ordering too, for cost: a run
-costs several dollars (up to its <code>max_cost_usd</code> cap), so a cheap run that
+<h2 id="default-provider">Default Provider</h2>
+<p>When <code>--provider</code> (or <code>provider=</code> in Python) is omitted, <code>deep-research-client</code>
+defaults to <code>claude_code</code> <strong>only</strong> when running inside an active Claude Code
+session (local, cloud, or Agent SDK session, detected via <code>CLAUDECODE</code>,
+<code>CLAUDE_CODE_REMOTE</code>, or <code>CLAUDE_CODE_ENTRYPOINT</code>) <strong>and</strong> <code>claude_code</code> is
+available. Outside a Claude Code session — or when <code>claude_code</code> is unavailable
+or disabled — you must pass <code>--provider &lt;name&gt;</code> explicitly.</p>
+<p><code>claude_managed</code> is left out of the automatic fallback ordering too, for cost: a
+run costs several dollars (up to its <code>max_cost_usd</code> cap), so a cheap run that
 fails does not quietly become an expensive one. <code>--fallback-provider
-claude_managed</code> still reaches it. For the same reason it is never picked when
-no <code>--provider</code> is given; if it is the only provider available, the run stops
-and asks you to name it.</p>
+claude_managed</code> still reaches it.</p>
 <p><code>unsloth</code> is left out as well, for a different reason: its reports come from
 whichever local model Unsloth Studio has loaded, often a small one, so a
 hosted provider that failed is not quietly replaced by it.

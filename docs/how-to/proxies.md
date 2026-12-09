@@ -15,7 +15,7 @@ export CBORG_API_KEY="your-cborg-key"
 ### Usage
 
 ```bash
-deep-research-client research "Quantum computing advances" --use-cborg
+deep-research-client research "Quantum computing advances" --provider openai --use-cborg
 ```
 
 The `--use-cborg` flag automatically:
@@ -32,7 +32,7 @@ Use any OpenAI-compatible API with `--base-url`:
 ```bash
 export AZURE_OPENAI_KEY="your-azure-key"
 
-deep-research-client research "AI trends" \
+deep-research-client research "AI trends" --provider openai \
   --base-url https://your-resource.openai.azure.com \
   --api-key-env AZURE_OPENAI_KEY
 ```
@@ -45,7 +45,7 @@ litellm --port 4000
 
 # Use it
 export LITELLM_API_KEY="your-key"
-deep-research-client research "ML developments" \
+deep-research-client research "ML developments" --provider openai \
   --base-url http://localhost:4000 \
   --api-key-env LITELLM_API_KEY
 ```
@@ -55,7 +55,7 @@ deep-research-client research "ML developments" \
 ```bash
 export OPENROUTER_API_KEY="your-key"
 
-deep-research-client research "Technology review" \
+deep-research-client research "Technology review" --provider openai \
   --base-url https://openrouter.ai/api/v1 \
   --api-key-env OPENROUTER_API_KEY
 ```
@@ -99,11 +99,11 @@ Keep personal key for direct access, use CBORG for institutional work:
 ```bash
 # Personal
 export OPENAI_API_KEY="sk-personal-key"
-deep-research-client research "Personal project"
+deep-research-client research "Personal project" --provider openai
 
 # Institutional
 export CBORG_API_KEY="cborg-institutional-key"
-deep-research-client research "Lab project" --use-cborg
+deep-research-client research "Lab project" --provider openai --use-cborg
 ```
 
 ### Multi-Provider Gateway
@@ -113,7 +113,7 @@ Use LiteLLM to access multiple providers through one interface:
 ```bash
 litellm --port 4000
 
-deep-research-client research "Research query" \
+deep-research-client research "Research query" --provider openai \
   --base-url http://localhost:4000 \
   --api-key-env LITELLM_API_KEY
 ```

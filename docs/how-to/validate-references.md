@@ -87,7 +87,7 @@ keeps everything.
 This happens by default:
 
 ```bash
-deep-research-client research "Statins and myopathy risk" --output statins.md
+deep-research-client research "Statins and myopathy risk" --provider openai --output statins.md
 ```
 
 The saved report gains both a `## Reference Validation` section and a frontmatter summary:

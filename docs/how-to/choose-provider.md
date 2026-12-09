@@ -376,10 +376,10 @@ than quietly handing you a fabricated report.
 
 When `--provider` (or `provider=` in Python) is omitted, `deep-research-client`
 defaults to `claude_code` **only** when running inside an active Claude Code
-session (local or cloud, detected via `CLAUDECODE`, `CLAUDE_CODE_REMOTE`, or
-`CLAUDE_CODE_ENTRYPOINT`) **and** `claude_code` is available. Outside a Claude
-Code session — or when `claude_code` is unavailable or disabled — you must pass
-`--provider <name>` explicitly.
+session (local, cloud, or Agent SDK session, detected via `CLAUDECODE`,
+`CLAUDE_CODE_REMOTE`, or `CLAUDE_CODE_ENTRYPOINT`) **and** `claude_code` is
+available. Outside a Claude Code session — or when `claude_code` is unavailable
+or disabled — you must pass `--provider <name>` explicitly.
 
 `claude_managed` is left out of the automatic fallback ordering too, for cost: a
 run costs several dollars (up to its `max_cost_usd` cap), so a cheap run that

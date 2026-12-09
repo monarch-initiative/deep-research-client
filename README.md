@@ -737,7 +737,7 @@ litellm --port 4000
 
 # Use it with deep-research-client
 export LITELLM_API_KEY="your-key"
-deep-research-client research "Research query" \
+deep-research-client research "Research query" --provider openai \
   --base-url http://localhost:4000 \
   --api-key-env LITELLM_API_KEY
 ```
@@ -745,7 +745,7 @@ deep-research-client research "Research query" \
 **Azure OpenAI Deployment**
 ```bash
 export AZURE_OPENAI_KEY="your-azure-key"
-deep-research-client research "Enterprise research" \
+deep-research-client research "Enterprise research" --provider openai \
   --base-url https://your-resource.openai.azure.com \
   --api-key-env AZURE_OPENAI_KEY
 ```
@@ -869,7 +869,7 @@ Research {{gene}}{% if organism %} in {{organism}}{% endif %}.
 
 ```bash
 # Simple f-string template
-deep-research-client research \
+deep-research-client research --provider openai \
   --template gene_research.md \
   --var "gene=TP53" \
   --var "organism=human" \
@@ -877,14 +877,14 @@ deep-research-client research \
   --var "year=2020"
 
 # Jinja2 template with conditionals
-deep-research-client research \
+deep-research-client research --provider openai \
   --template gene_advanced.md.j2 \
   --var "gene=BRCA1" \
   --var "organism=human" \
   --var "detail_level=high"
 
 # With uvx (no installation)
-uvx deep-research-client research \
+uvx deep-research-client research --provider openai \
   --template gene_research.md \
   --var "gene=TP53" \
   --var "organism=human"
@@ -939,7 +939,7 @@ print(f"Format used: {metadata['template_format']}")  # 'jinja' or 'fstring'
 
 # Use with client
 client = DeepResearchClient()
-result = client.research(query)
+result = client.research(query, provider="openai")
 ```
 
 ### Jinja2 Features

@@ -31,7 +31,7 @@ deep-research-client research [OPTIONS] [QUERY]
 |--------|-------------|
 | `--provider TEXT` | Provider to use (defaults to `claude_code` inside an active Claude Code session; required otherwise). `--help` names every registered provider |
 | `--model TEXT` | Model to use (overrides provider default) |
-| `--fallback` | If the chosen provider cannot do the work, try the other configured providers instead, in registration order (off by default) |
+| `--fallback` | If the chosen provider cannot do the work, try the other configured providers instead, in registration order (off by default; does not pick a starting provider on its own outside a Claude Code session) |
 | `--fallback-provider TEXT` | Provider to fall back to, in preference order (repeatable); implies `--fallback` |
 | `--output PATH` | Output file path (prints to stdout if not provided) |
 | `--no-cache` | Disable caching for this query |
@@ -109,13 +109,13 @@ deep-research-client research "Medical research" \
   --param "search_recency_filter=week"
 
 # Skip cache
-deep-research-client research "Current events" --no-cache
+deep-research-client research "Current events" --provider openai --no-cache
 
 # Use CBORG proxy
-deep-research-client research "Quantum computing" --use-cborg
+deep-research-client research "Quantum computing" --provider openai --use-cborg
 
 # Add publication-style metadata
-deep-research-client research "CFAP300 gene function" \
+deep-research-client research "CFAP300 gene function" --provider openai \
   --title "CFAP300 Gene Function Review" \
   --author "Jane Doe" \
   --keyword "genetics" \
@@ -123,7 +123,7 @@ deep-research-client research "CFAP300 gene function" \
   --contributor "John Smith"
 
 # Custom endpoint
-deep-research-client research "AI" \
+deep-research-client research "AI" --provider openai \
   --base-url https://api.example.com \
   --api-key-env CUSTOM_API_KEY
 
@@ -135,12 +135,12 @@ deep-research-client research "CRISPR delivery" \
   --provider falcon --fallback-provider openai --fallback-provider perplexity
 
 # Check every cited identifier before trusting the report
-deep-research-client research "Statins and myopathy risk" \
+deep-research-client research "Statins and myopathy risk" --provider openai \
   --output statins.md \
   --validate-references
 
 # Check that the ontology terms it cites are the terms it names them as
-deep-research-client research "Marfan syndrome surveillance" \
+deep-research-client research "Marfan syndrome surveillance" --provider openai \
   --output marfan.md \
   --validate-terms
 ```

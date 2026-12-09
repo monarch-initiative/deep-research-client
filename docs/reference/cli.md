@@ -80,7 +80,7 @@ A validator that fails is still recorded in the report, so the saved file shows 
 
 ```bash
 # Research a gene with comprehensive information
-deep-research-client research "Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation"
+deep-research-client research "Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation" --provider perplexity
 
 # Use specific provider and model for tech research
 deep-research-client research "Analyze current approaches to federated learning for privacy-preserving machine learning" \
@@ -89,15 +89,18 @@ deep-research-client research "Analyze current approaches to federated learning 
 
 # Save comprehensive report to file
 deep-research-client research "Review the evidence on long-term effects of COVID-19 on cardiovascular health" \
+  --provider openai \
   --output long-covid-cardio.md
 
 # Separate citations file
 deep-research-client research "Survey ethical considerations in clinical AI deployment" \
+  --provider openai \
   --output ai-ethics.md \
   --separate-citations
 
 # Use template
 deep-research-client research \
+  --provider openai \
   --template template.md \
   --var "gene=TP53" \
   --var "organism=human"

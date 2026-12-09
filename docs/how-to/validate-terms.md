@@ -126,6 +126,7 @@ ontology_adapters:
 
 ```bash
 deep-research-client research "Marfan syndrome surveillance" \
+  --provider openai \
   --output marfan.md \
   --ontology-config ontologies.yaml
 ```
@@ -159,6 +160,7 @@ provider for nothing:
 
 ```bash
 deep-research-client research "Marfan syndrome surveillance" \
+  --provider openai \
   --output marfan.md \
   --validate-terms
 ```

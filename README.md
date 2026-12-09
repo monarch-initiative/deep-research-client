@@ -890,7 +890,7 @@ uvx deep-research-client research --provider openai \
   --var "organism=human"
 
 # Missing variables will show helpful error
-deep-research-client research --template gene_research.md
+deep-research-client research --provider openai --template gene_research.md
 # Error: Template requires variables: gene, organism, tissue, year
 # Use --var key=value for each variable
 ```

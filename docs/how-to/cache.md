@@ -141,7 +141,7 @@ For full documentation including custom templates, hosting options, and workflow
 Skip the cache for a fresh result:
 
 ```bash
-deep-research-client research "What is CRISPR?" --no-cache
+deep-research-client research "What is CRISPR?" --provider perplexity --no-cache
 ```
 
 This still saves the result to cache for future queries.

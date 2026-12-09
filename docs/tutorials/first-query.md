@@ -114,10 +114,10 @@ If you run the same query twice, the second time is instant:
 
 ```bash
 # First run - calls the API (may take minutes for deep research)
-deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment"
+deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment" --provider perplexity
 
 # Second run - returns cached result immediately
-deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment"
+deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment" --provider perplexity
 ```
 
 List your cached queries:

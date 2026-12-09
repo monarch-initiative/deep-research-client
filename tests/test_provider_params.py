@@ -332,7 +332,7 @@ def test_cli_research_param_rejects_malformed_json_and_keeps_scalar_last_wins(tm
         env={"ENABLE_MOCK_PROVIDER": "true"},
     )
     assert bad.exit_code == 1
-    assert "Could not parse --param" in bad.stderr
+    assert "Invalid JSON list" in bad.stderr
 
     output = tmp_path / "scalar.md"
     ok = CliRunner().invoke(
@@ -348,3 +348,51 @@ def test_cli_research_param_rejects_malformed_json_and_keeps_scalar_last_wins(tm
     assert ok.exit_code == 0, ok.output
     frontmatter = yaml.safe_load(output.read_text(encoding="utf-8").split("---")[1])
     assert frontmatter["provider_config"]["parameters"]["response_delay"] == 0.0
+
+
+def test_cli_parse_empty_optional_list_preserves_none():
+    """Single --param bricks= flows through BaseProviderParams and maps to None."""
+    from deep_research_client.cli import _parse_cli_params
+
+    raw = _parse_cli_params(["bricks="], provider_name="toxindex")
+    params = create_provider_params("toxindex", provider_params=raw)
+    assert params.bricks is None
+
+
+def test_cli_and_python_api_agree_on_artifact_glob_fields():
+    """ArtifactSelectionParams fields keep split_name_list semantics on CLI and Python API."""
+    from deep_research_client.cli import _parse_cli_params
+    from deep_research_client.provider_params import OpenScientistParams
+
+    # Single flag: exact match with direct construction (deduplicates, no JSON parsing).
+    for raw_val in (" a , , a ", '["a,b"]'):
+        cli_dict = _parse_cli_params(
+            [f"artifact_include_globs={raw_val}"],
+            provider_name="openscientist",
+        )
+        cli_params = create_provider_params("openscientist", provider_params=cli_dict)
+        py_params = OpenScientistParams(artifact_include_globs=raw_val)
+        assert cli_params.artifact_include_globs == py_params.artifact_include_globs
+
+    # Repeated flag: combines as comma-separated string and still deduplicates via split_name_list.
+    repeated_dict = _parse_cli_params(
+        ["artifact_include_globs= a ", "artifact_include_globs=a, b"],
+        provider_name="openscientist",
+    )
+    repeated_params = create_provider_params("openscientist", provider_params=repeated_dict)
+    assert repeated_params.artifact_include_globs == ["a", "b"]
+
+
+def test_parse_cli_params_warns_on_repeated_scalar(caplog):
+    """Repeated scalar --param logs a warning and keeps the last value."""
+    import logging
+
+    from deep_research_client.cli import _parse_cli_params
+
+    with caplog.at_level(logging.WARNING, logger="deep_research_client"):
+        parsed = _parse_cli_params(
+            ["response_delay=0.2", "response_delay=0.0"],
+            provider_name="mock",
+        )
+    assert parsed["response_delay"] == "0.0"
+    assert any("response_delay" in rec.message and "more than once" in rec.message for rec in caplog.records)

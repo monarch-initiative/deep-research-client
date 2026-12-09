@@ -244,11 +244,18 @@ def _parse_cli_params(
 ) -> dict[str, Any]:
     """Parse ``--param key=value`` strings into a provider parameter dict.
 
-    Repeated keys accumulate into a single list when ``provider_name`` names a
-    provider whose field is list-typed (e.g. ``--param allowed_domains=a.org
-    --param allowed_domains=b.org``); scalar fields keep last-wins semantics.
+    Single occurrences are kept as raw strings so they flow through
+    :class:`BaseProviderParams` (and any subclass ``before`` validators)
+    identically to the Python API. Repeated keys accumulate when
+    ``provider_name`` names a provider whose field is list-typed (e.g.
+    ``--param allowed_domains=a.org --param allowed_domains=b.org``); scalar
+    fields warn and keep last-wins semantics.
     """
-    from .provider_params import is_list_param_field, parse_list_param
+    from .provider_params import (
+        is_list_param_field,
+        parse_list_param,
+        uses_default_list_coercion,
+    )
 
     parsed: dict[str, Any] = {}
     for param_str in param_strs:
@@ -259,14 +266,17 @@ def _parse_cli_params(
         raw_key, raw_value = param_str.split("=", 1)
         key = raw_key.strip()
         value = raw_value.strip()
-        if provider_name and is_list_param_field(provider_name, key):
-            items = parse_list_param(value)
-            existing = parsed.get(key)
-            if isinstance(existing, list):
-                existing.extend(items)
+        if key not in parsed:
+            parsed[key] = value
+        elif provider_name and is_list_param_field(provider_name, key):
+            if uses_default_list_coercion(provider_name, key):
+                prev = parsed[key]
+                prev_list = parse_list_param(prev) if isinstance(prev, str) else prev
+                parsed[key] = [*prev_list, *parse_list_param(value)]
             else:
-                parsed[key] = items
+                parsed[key] = f"{parsed[key]},{value}"
         else:
+            logger.warning("--param %s given more than once; using last value", key)
             parsed[key] = value
     return parsed
 

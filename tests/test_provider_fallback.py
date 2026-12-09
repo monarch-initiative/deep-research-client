@@ -58,17 +58,9 @@ class StandInProvider(MockProvider):
 
 
 class CostlyProvider(StandInProvider):
-    """A real-report provider that runs only when named, like claude_managed."""
+    """A real-report provider that is a fallback only when named, like claude_managed."""
 
     automatic_fallback = False
-    auto_select = False
-
-
-class NoAutoFallbackProvider(StandInProvider):
-    """A real-report provider kept out of automatic fallback but allowed unnamed, like unsloth."""
-
-    automatic_fallback = False
-    auto_select = True
 
 
 class UnclassifiableFailure(StandInProvider):
@@ -882,6 +874,8 @@ def test_costly_provider_named_in_fallback_list_with_no_primary_still_runs(monke
 
 def test_cli_provider_hint_returns_claude_code_only_in_session(bare_machine, monkeypatch):
     """CLI hint matches client default: claude_code only in a session when available."""
+    import shutil
+
     for key in ("CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
@@ -889,8 +883,12 @@ def test_cli_provider_hint_returns_claude_code_only_in_session(bare_machine, mon
 
     assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) is None
 
-    # Inside a Claude Code session with claude_code disabled -> still None.
+    # Inside a Claude Code session with claude on PATH -> resolves to claude_code.
     monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/claude" if name == "claude" else None)
+    assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) == "claude_code"
+
+    # Inside a Claude Code session with claude_code disabled -> None.
     monkeypatch.setenv("DISABLE_CLAUDE_CODE_PROVIDER", "true")
     assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) is None
 
@@ -909,16 +907,13 @@ def test_cli_research_without_provider_outside_session_fails_cleanly(bare_machin
 
 
 def test_providers_are_automatic_fallbacks_by_default_except_claude_managed():
-    """The exclusion is opt-in; claude_managed also opts out of unnamed auto_select."""
+    """The fallback exclusion is opt-in; claude_managed and unsloth opt out."""
     from deep_research_client.client import load_provider_class
     from deep_research_client.providers import ResearchProvider
 
     assert ResearchProvider.automatic_fallback is True
-    assert ResearchProvider.auto_select is True
     assert load_provider_class("claude_managed").automatic_fallback is False
-    assert load_provider_class("claude_managed").auto_select is False
     assert load_provider_class("unsloth").automatic_fallback is False
-    assert load_provider_class("unsloth").auto_select is True
 
 
 def test_real_providers_declare_themselves_real_by_default():

@@ -327,10 +327,7 @@ class DeepResearchClient:
 
         # Unsloth Studio provider - local models through Studio's Deep Research.
         # The key is one made in Studio's settings; the URL defaults to the
-        # desktop app's local port. Registered after every other provider that
-        # does real research: with no provider named, the first available one
-        # runs, and setting this key to try a local model must not make that
-        # model the default ahead of a hosted provider or an agent CLI.
+        # desktop app's local port.
         unsloth_key = os.getenv("UNSLOTH_API_KEY")
         if unsloth_key:
             unsloth_config = ProviderConfig(
@@ -342,10 +339,9 @@ class DeepResearchClient:
             self.registry.register(self._create_provider("unsloth", unsloth_config))
 
         # DeepER-Med is a stub with no upstream endpoint. It is registered
-        # unconditionally and needs no credentials: is_available() is always False,
-        # so it can never be auto-selected by get_first_available(). Registering it
-        # means an explicit request for it reports why it cannot run (with the
-        # arXiv pointer) instead of a bare "Provider not found".
+        # unconditionally and needs no credentials: is_available() is always False.
+        # Registering it means an explicit request for it reports why it cannot
+        # run (with the arXiv pointer) instead of a bare "Provider not found".
         deeper_med_config = ProviderConfig(
             name="deeper_med",
             api_key=None,  # No upstream service exists to authenticate against
@@ -968,7 +964,8 @@ class DeepResearchClient:
 
         Args:
             query: The research question or topic
-            provider: Specific provider to use (uses first available if None)
+            provider: Specific provider to use (defaults to ``claude_code`` only
+                inside an active Claude Code session; required otherwise)
             template_info: Template information if query was generated from template
             model: Model to use for the provider (overrides provider default)
             provider_params: Provider-specific parameters

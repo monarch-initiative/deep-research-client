@@ -82,6 +82,7 @@ __all__ = [
     "run_result",
     "sends_key_unencrypted",
     "studio_root",
+    "uncited_sources",
 ]
 
 #: Where Studio's desktop app listens unless told otherwise.
@@ -519,6 +520,14 @@ def cited_sources(report: str, sources: list[StudioSource]) -> list[StudioSource
 
     >>> cited_sources("[x](https://a.example/10)", sources)
     []
+
+    When Studio collects the same URL twice, the first title wins (matching
+    :func:`uncited_sources`):
+
+    >>> dup = [StudioSource(url="https://a.example/1", title="First"),
+    ...        StudioSource(url="https://a.example/1", title="Second")]
+    >>> [s.title for s in cited_sources("[a](https://a.example/1)", dup)]
+    ['First']
     """
     first_use = {
         source.url: min(
@@ -528,8 +537,39 @@ def cited_sources(report: str, sources: list[StudioSource]) -> list[StudioSource
         for source in sources
     }
     cited = {url: position for url, position in first_use.items() if position >= 0}
-    by_url = {source.url: source for source in sources}
+    by_url: dict[str, StudioSource] = {}
+    for source in sources:
+        by_url.setdefault(source.url, source)
     return [by_url[url] for url in sorted(cited, key=cited.__getitem__)]
+
+
+def uncited_sources(sources: list[StudioSource], cited: list[StudioSource]) -> list[StudioSource]:
+    """Return the collected sources the report does not cite, once each, in collection order.
+
+    These stay out of the citations: nothing in the report rests on them, and a
+    reference check run over them would be judging pages the model never used.
+    Studio can collect one page twice, from two searches, so they are kept once
+    by URL (first occurrence).
+
+    >>> sources = [StudioSource(url="https://a.example", title="A"),
+    ...            StudioSource(url="https://a.example", title="A again"),
+    ...            StudioSource(url="https://b.example", title="B"),
+    ...            StudioSource(url="https://b.example", title="B again"),
+    ...            StudioSource(url="https://c.example", title="")]
+    >>> [(s.url, s.title) for s in uncited_sources(sources, sources[:1])]
+    [('https://b.example', 'B'), ('https://c.example', '')]
+    >>> uncited_sources(sources[:2], sources[:1])
+    []
+    >>> uncited_sources([], [])
+    []
+    """
+    seen = {source.url for source in cited}
+    kept: list[StudioSource] = []
+    for source in sources:
+        if source.url not in seen:
+            seen.add(source.url)
+            kept.append(source)
+    return kept
 
 
 def run_result(
@@ -577,6 +617,15 @@ def run_result(
     ...                            {"url": "https://b.example", "title": "B"}]})
     >>> (done.citations, done.provider_job_id, done.run_metadata["sources_collected"])
     (['A - https://a.example'], None, 2)
+
+    The collected pages the report does not link to are kept as well, apart
+    from the citations, since a page a small model found and then left out is
+    still a lead:
+
+    >>> done.run_metadata["sources_uncited"]
+    [{'title': 'B', 'url': 'https://b.example'}]
+    >>> result({"id": "r0", "status": "completed", "report": "Text."}).run_metadata["sources_uncited"]
+    []
     >>> (done.model, done.run_metadata["interface"], done.run_metadata["quantization"])
     ('unsloth/gemma', 'Unsloth Studio', 'Q4_K_M')
     >>> result({"id": "r1", "status": "completed", "report": "Text."}, run_kept=True).provider_job_id
@@ -597,6 +646,7 @@ def run_result(
         raise ValueError(f"Unsloth Studio research run {run.id} completed without a report")
     report = link_bare_citations(run.report, run.sources)
     cited = cited_sources(report, run.sources)
+    uncited = uncited_sources(run.sources, cited)
     return ResearchResult(
         markdown=report,
         citations=[f"{s.title} - {s.url}" if s.title else s.url for s in cited],
@@ -625,6 +675,7 @@ def run_result(
             ],
             "sources_collected": len(run.sources),
             "sources_cited": len(cited),
+            "sources_uncited": [{"title": s.title, "url": s.url} for s in uncited],
         },
     )
 

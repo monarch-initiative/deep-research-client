@@ -321,18 +321,17 @@ class DeepResearchClient:
         )
         self.registry.register(self._create_provider("deeper_med", deeper_med_config))
 
-        # ToxIndex is a stub too -- Sage has no submit route -- so it is also
-        # registered unconditionally and never available. The key is still
-        # passed along: it serves `providers --check` and conversation retrieval.
-        # The literal, not the module's constant: importing the module here
-        # would undo the lazy loading every other provider gets.
-        toxindex_config = ProviderConfig(
-            name="toxindex",
-            api_key=os.getenv("TOXINDEX_API_KEY"),
-            base_url=os.getenv("TOXINDEX_BASE_URL"),
-            enabled=True,
-        )
-        self.registry.register(self._create_provider("toxindex", toxindex_config))
+        # ToxIndex provider - Kiln full-text document search (and Sage
+        # conversation retrieval). Registered whenever TOXINDEX_API_KEY is set.
+        toxindex_key = os.getenv("TOXINDEX_API_KEY")
+        if toxindex_key:
+            toxindex_config = ProviderConfig(
+                name="toxindex",
+                api_key=toxindex_key,
+                base_url=os.getenv("TOXINDEX_BASE_URL"),
+                enabled=True,
+            )
+            self.registry.register(self._create_provider("toxindex", toxindex_config))
 
         # Mock provider only if explicitly requested via environment
         if os.getenv("ENABLE_MOCK_PROVIDER", "").lower() in ("true", "1", "yes"):
@@ -624,8 +623,28 @@ class DeepResearchClient:
         if provider:
             ordered = [provider]
         else:
-            first_available = self.registry.get_first_available()
-            ordered = [first_available.name] if first_available else []
+            # auto_select guards the unnamed route: costly providers (such as
+            # claude_managed) must not start for a caller who named nobody,
+            # while free local providers (such as unsloth) can still run when
+            # they are the only configured provider. produces_real_reports is
+            # intentionally not filtered here so ENABLE_MOCK_PROVIDER=true
+            # works when enabled.
+            available = self.registry.get_available_providers()
+            first_auto = self.registry.get_first_auto_selectable()
+            if available and first_auto is None and not extra:
+                names = [c.name for c in available]
+                verb = "runs" if len(names) == 1 else "run"
+                remedy = (
+                    f"re-run with --provider {names[0]}"
+                    if len(names) == 1
+                    else "re-run with --provider <name>"
+                )
+                raise NoProvidersConfiguredError(
+                    f"No provider is available that runs without being named "
+                    f"({', '.join(names)} {verb} only when named)",
+                    remedy=remedy,
+                )
+            ordered = [first_auto.name] if first_auto else []
 
         for name in extra:
             if name not in ordered:

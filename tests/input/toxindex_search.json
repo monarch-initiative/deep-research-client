@@ -1,0 +1,40 @@
+{
+  "documents": [
+    {
+      "brick": "lit-openweb",
+      "bytes": 4168380,
+      "id": "cf4963ad",
+      "media_type": "application/pdf",
+      "name": "cf4963adf0c8161a1a3e66b94195dbb4ef827581709dab62ec727f58feb0c3c7.pdf",
+      "passages": [
+        {
+          "at": 9,
+          "text": "Several studies have shown that bisphenol A can induce chromosome aberrations and DNA adducts formation in Syrian hamster embryo cells [27] or micronuclei formation in human MCL-5 cells [28]. Aneugenic properties were also observed in Chinese hamster V79 cells after bisphenol A exposure [29]. Moreover, in estrogen rece\u2026"
+        },
+        {
+          "at": 10,
+          "text": "144\n\nEnvironmental Health Risk - Hazardous Factors to Living Species\n\nand reproductive disturbances were also shown after bisphenol A exposure of rats [38]. When female mice were exposed during gestation and lactation to low bisphenol A doses deregu\u2010 lated, glucose homeostasis in the F2 generation was observed; decre\u2026"
+        }
+      ],
+      "sha256": "cf4963adf0c8161a1a3e66b94195dbb4ef827581709dab62ec727f58feb0c3c7"
+    },
+    {
+      "brick": "lit-fulltext",
+      "bytes": 157279,
+      "id": "b68d826c",
+      "media_type": "text/plain; charset=utf-8",
+      "name": "PMC10293331.1.xml",
+      "passages": [
+        {
+          "at": 28,
+          "text": "Conclusions\n\nSummarizing, presented results clearly show that the tested bisphenol analogs (BPA, BPS, BPF, and TBBPA) are characterized by high negative mechanism of action on microorganisms, plants, and cell proliferation. The observed effect was strict correlated with the genotoxicity, direct impact on metabolism as\u2026"
+        },
+        {
+          "at": 0,
+          "text": "The aim of the study was to determine totoxicity of bisphenol A (BPA) and its derivatives (bisphenol S (BPS), bisphenol F (BPF), and tetrabromobisphenol A (TBBPA)) due to its high accumulation in environment. The performed analysis revealed the toxicity of the BPA, BPF, and BPS against Kurthia gibsoni , Microbacterium\u2026"
+        }
+      ],
+      "sha256": "b68d826cfe2b686c84bd30ef799348eb7a5ea788045f69b2289b9ee2f05f0e67"
+    }
+  ]
+}

@@ -21,7 +21,7 @@ Complete reference for all supported research providers.
 | Unsloth Studio | `UNSLOTH_API_KEY` (key made in a local Studio) | Web research on a local, open model; no hosted model involved | Slow |
 | RSS Agent | `RSS_AGENT_DIR` (local checkout) + `ANTHROPIC_API_KEY` | Digest of recent papers from feeds, Crossref, bioRxiv | Slow |
 | DeepER-Med | (stub - no API yet) | Evidence-based agentic medical research (arXiv:2604.15456) | n/a |
-| ToxIndex | (stub - no submit API yet; `TOXINDEX_API_KEY` for retrieval) | Chemical safety and toxicology agent (Sage), cited to tool calls | n/a |
+| ToxIndex | `TOXINDEX_API_KEY` | Toxicology & regulatory document search (Kiln), plus Sage conversation retrieval | Fast |
 
 See [Capabilities, Resources & Archetypes](capabilities.md) for the vocabulary
 used to describe each provider, including why a conventional deep-research tool
@@ -72,7 +72,7 @@ and the value is recorded in the report's `provider_config.timeout`.
 | Antigravity | How long the whole `agy` run may take before it is killed. `agy`'s own `--print-timeout` is left at its default of no limit, so this outer kill governs; set `print_timeout` to pass one through | 1800 s |
 | Biomni | The agent's `timeout_seconds`: a limit on each generated code execution, not the run. The `timeout` provider parameter overrides the config timeout, so passing both `--timeout` and `--param timeout=` is rejected | 3600 s |
 | RSS Agent | How long the whole `rss_agent_claude` pipeline run may take before it is killed | 3600 s |
-| ToxIndex | Timeout on each HTTP request (retrieval and `providers --check`; research is a stub) | 60 s |
+| ToxIndex | Timeout on each HTTP request (`document-search`, conversation retrieval, and `providers --check`) | 60 s |
 | Unsloth Studio | How long the whole research run may take before it is cancelled in Studio. Cancelling the run and deleting its chat thread come after the deadline and can each take up to 60 s if Studio is slow to answer, so a timed-out run may return up to about two minutes late | 1800 s |
 | ToolUniverse | **Not supported**: refused. Use `--param request_timeout=` for each LLM request | n/a |
 | DeepER-Med | **Not supported**: stub, nothing runs | n/a |
@@ -785,9 +785,11 @@ params = ClaudeManagedParams(
 )
 ```
 
-Only `PLAN.md` comes back as an artifact by default. The evidence files, around
-200 a run, are downloaded and used for the evidence check and the citation
-list, but not saved with the report: they are the provider's working store, and
+No artifacts come back by default, so the report has no `artifacts:`
+frontmatter or `## Artifacts` section. The coordinator's `PLAN.md` is read by
+the grader inside the session but not saved with the report. The evidence
+files, around 200 a run, are downloaded and used for the evidence check and the
+citation list, but not saved either: they are the provider's working store, and
 the session keeps them. To save them too, name them with
 `artifact_include_globs` (`--param 'artifact_include_globs=*.md'` for all).
 The other artifact selection fields work as described in
@@ -807,8 +809,7 @@ The other artifact selection fields work as described in
 4. The session's files are listed through the Files API (`scope_id` = session)
    and downloaded. `REPORT.md` is the report. Markdown files with evidence
    frontmatter are the evidence, and each one's first identifier (or URL) is a
-   citation. `PLAN.md`, and any file named by `artifact_include_globs`, become
-   artifacts. Files come back flat: `citations/hodges-1971.md` is listed as `hodges-1971.md`.
+   citation. Only files named by `artifact_include_globs` become artifacts. Files come back flat: `citations/hodges-1971.md` is listed as `hodges-1971.md`.
    Findings cards (`*.findings.md`) are never read as evidence, so a card
    cannot anchor its own quotes.
 5. If the evidence check fails, the failures are sent back for a repair turn,
@@ -827,9 +828,9 @@ threads in the Claude Console show every search and fetch each agent made.
 
 The session runs on Anthropic's side whether or not the client is watching. A
 brief network outage while polling is logged and retried until the timeout.
-One that loses the interrupt sent at the timeout is logged too, and the
-provider still waits out the five-minute grace period and collects whatever the
-session has produced if it stopped by then. But a client that dies or exits outright leaves the session running unwatched.
+If the interrupt sent at the timeout is lost, it is retried on each poll
+through the five-minute grace period, and whatever the session has produced is
+collected if it stopped by then. But a client that dies or exits outright leaves the session running unwatched.
 To collect it, run the same command again with
 `--param session_id=sesn_...` (the ID is in the log, and in
 `client.beta.sessions.list()`). The provider then waits for that session,
@@ -1144,44 +1145,68 @@ change.
 
 ---
 
-## ToxIndex Sage (Stub, with retrieval)
+## ToxIndex (Document Search & Sage Retrieval)
 
 [ToxIndex](https://toxindex.com) (Insilica) is a **toxicology-specific**
-platform. Its conversational agent, Sage, answers chemical safety and hazard
-questions over curated toxicology datasets, a regulatory document index and
-structure-based predictors, citing every claim to the tool call behind it. It
-is not a general literature research agent.
+platform serving curated toxicology datasets (Kiln), a regulatory and
+scientific document index, live predictions (ToxJobs), and a conversational
+agent (Sage).
 
-### Why it is a stub
+### Modes
 
-ToxIndex's bearer-authenticated API (`https://platform.toxindex.com/v1`,
-OpenAPI at `/v1/openapi.json`) can **read** a Sage conversation but cannot
-**start** one, as of 2026-10-28:
+| Model | Aliases | What it does |
+|-------|---------|--------------|
+| `document-search` *(default)* | `document_search`, `kiln-search`, `search`, `toxindex` | Full-text search over licensed Kiln document bricks (`POST /v1/tools/document_search`), resolving publication IDs (PMID, PMCID, DOI, OpenAlex) and agency URLs with SHA-256 provenance |
+| `sage` | `toxindex-sage` | Retrieval only (`toxindex-conversation <id>`). Calling `research()` with `--model sage` raises `NotImplementedError` because ToxIndex's A2A endpoint (`/a2a`) still returns `501 {"error": "not implemented"}` as of 2026-12-08 |
 
-- the REST spec has no route that sends a message to Sage;
-- the A2A endpoint its agent card advertises (`/a2a`) accepts the key and then
-  answers every JSON-RPC method (`message/send`, `message/stream`, `tasks/get`)
-  with `501 {"error": "not implemented"}`.
-
-So `research()` raises `NotImplementedError` and `is_available()` is always
-`False`. The class declares `stub_reason`, not `credential_env_var`, because
-setting the key does not make research work. Once a submit route ships, swap
-the two and fill in `research()`.
-
-### What works
+### Setup & usage
 
 ```bash
 export TOXINDEX_API_KEY="your-key"   # minted at https://platform.toxindex.com/settings/keys
 # Optional: another API root (defaults to https://platform.toxindex.com/v1)
 # export TOXINDEX_BASE_URL="https://platform.toxindex.com/v1"
 
-# Verify the key (GET /whoami). Reports UNREACHABLE even when the key is
-# accepted, since Sage cannot take work over the API yet; the detail says which.
+# Verify the key (GET /whoami)
 deep-research-client providers --check --provider toxindex
 
+# Search licensed Kiln toxicology & regulatory documents
+deep-research-client research "bisphenol A genotoxicity" --provider toxindex --output tox-report.md
+
+# Restrict to specific Kiln bricks or cap results
+deep-research-client research "carbamate cholinesterase inhibition" \
+  --provider toxindex --param limit=10 --param bricks=lit-pmc,sccs-opinions
+
 # Ask Sage in the web app, then fetch the finished conversation as a report
-deep-research-client toxindex-conversation <conversation-id> --output report.md
+deep-research-client toxindex-conversation <conversation-id> --output sage-report.md
 ```
+
+### Writing succinct search prompts
+
+ToxIndex's `POST /v1/tools/document_search` performs full-text search across every term in the query
+string. Short, focused prompts (~2–15 words naming a substance, endpoint, or
+disease, e.g. `"bisphenol A genotoxicity"` or
+`"contact dermatitis pathophysiology molecular mechanisms"`) give the best
+recall and fastest responses.
+
+Long structured Markdown prompts (such as DisMech disease templates) contain
+section headers and formatting instructions that drop full-text recall to zero
+if sent verbatim. `ToxIndexProvider` automatically condenses structured
+Markdown prompts before calling `POST /v1/tools/document_search` — stripping YAML frontmatter,
+template boilerplate, placeholder fields like `(if available)`, and
+formatting/output sections, and truncating at a word boundary to
+`query_char_limit` (default `160` characters). Both the original query and the
+condensed `search_query` actually sent are recorded in the report frontmatter
+under `run_metadata`.
+
+### Parameters (`ToxIndexParams`)
+
+- `limit` (int, default `20`, range `1..100`): maximum matching documents to return.
+- `bricks` (list of strings or comma-separated string, optional): Kiln brick
+  slugs to restrict search to; omit to search every licensed brick.
+- `query_char_limit` (int, default `160`, range `20..500`): maximum characters
+  sent to `POST /v1/tools/document_search` after query condensation.
+
+### Retrieving Sage conversations
 
 The conversation id is in the ToxIndex app's URL. From Python:
 
@@ -1684,6 +1709,13 @@ collected page. Nothing else in the report is changed.
 A citation the model wrote some other way stays unlinked, so a completed
 report can come back with fewer citations than it appears to make, or none;
 check `sources_cited` in `run_metadata`.
+
+The collected pages the report does not cite are listed, once each, as
+`sources_uncited` in `run_metadata`, each as `{title, url}` (`title` is empty
+when a page has none). They are kept because a small model often finds more
+than it uses, and a page it left out can still be worth reading. They are not
+citations: nothing in the report rests on them, so they are not in `citations`,
+the `--separate-citations` file, or the reference check.
 
 A run that fails or is cancelled raises an error, even when Studio saved a
 partial report. A run that exceeds `--timeout` is cancelled in Studio, so it

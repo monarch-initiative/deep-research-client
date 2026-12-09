@@ -662,10 +662,11 @@ def is_evidence_candidate(name: str) -> bool:
 def is_artifact_candidate(name: str, include_globs: List[str]) -> bool:
     """Whether an output file is offered to the artifact policy at all.
 
-    The team's own working files are (PLAN.md; REPORT.md is the result body).
-    The evidence files are not, unless a caller asks for them by glob: they are
-    the provider's working store, already read for the evidence check and the
-    citation list, and a run leaves around 200 of them. The session keeps them.
+    Only files a caller asks for by glob are. ``PLAN.md`` is the coordinator's
+    scratch plan: the grader reads it inside the session, but it is not saved
+    with the report. The evidence files are the provider's working store,
+    already read for the evidence check and the citation list, and a run
+    leaves around 200 of them. The session keeps both.
 
     Args:
         name: Output file name.
@@ -676,11 +677,11 @@ def is_artifact_candidate(name: str, include_globs: List[str]) -> bool:
         True to pass the file on to the artifact selection policy.
 
     >>> [is_artifact_candidate(n, []) for n in ("PLAN.md", "hodges-1971.md", "hodges-1971.pdf")]
-    [True, False, False]
+    [False, False, False]
     >>> is_artifact_candidate("hodges-1971.md", ["*.md"])
     True
     """
-    return name in WORKSPACE_FILES or any(fnmatch(name.lower(), glob.lower()) for glob in include_globs)
+    return any(fnmatch(name.lower(), glob.lower()) for glob in include_globs)
 
 
 def missing_report_message(session_id: str, trail: SessionTrail, outputs: List[str]) -> str:
@@ -761,9 +762,10 @@ class ClaudeManagedProvider(ResearchProvider):
     credential_env_var = "ANTHROPIC_API_KEY"
     credential_label = "Claude Managed Agents"
     credential_noun = "Anthropic"
-    # A run costs several dollars (capped by max_cost_usd), so it is a fallback
-    # only when named.
+    # A run costs several dollars (capped by max_cost_usd), so it must never
+    # run automatically as a fallback or when no --provider is named.
     automatic_fallback = False
+    auto_select = False
     timeout_meaning = (
         "how long the session may run, repair turns included, before it is "
         "interrupted and its outputs collected "
@@ -995,7 +997,9 @@ class ClaudeManagedProvider(ResearchProvider):
         """
         from anthropic import APIConnectionError
 
-        interrupted = False
+        # Set at the deadline: when to stop waiting for the interrupted session.
+        give_up_at: Optional[float] = None
+        interrupt_sent = False
         while True:
             try:
                 session = await client.beta.sessions.retrieve(session_id)
@@ -1016,27 +1020,32 @@ class ClaudeManagedProvider(ResearchProvider):
                 # deadline still bounds the wait.
                 logger.warning("Lost contact with session %s (%s); will retry", session_id, exc)
             if time.monotonic() > deadline:
-                if interrupted:
+                if give_up_at is None:
+                    logger.warning(
+                        "Session %s still running after %ss; interrupting it", session_id, self.timeout
+                    )
+                    give_up_at = time.monotonic() + _INTERRUPT_GRACE_SECONDS
+                elif time.monotonic() > give_up_at:
+                    why = (
+                        "being interrupted"
+                        if interrupt_sent
+                        else "the timeout (the interrupt could not be sent)"
+                    )
                     raise ProviderTimeoutError(
                         self.name,
                         f"session {session_id} did not settle {_INTERRUPT_GRACE_SECONDS}s "
-                        f"after being interrupted; collect it later with "
-                        f"--param session_id={session_id}",
+                        f"after {why}; collect it later with --param session_id={session_id}",
                     )
-                logger.warning(
-                    "Session %s still running after %ss; interrupting it", session_id, self.timeout
-                )
-                try:
-                    await client.beta.sessions.events.send(
-                        session_id, events=[{"type": "user.interrupt"}]
-                    )
-                except APIConnectionError as exc:
-                    # Same outage as above. The grace period still runs, so the
-                    # wait stays bounded, and if the session has stopped by then
-                    # its outputs are collected as usual.
-                    logger.warning("Could not interrupt session %s (%s)", session_id, exc)
-                interrupted = True
-                deadline = time.monotonic() + _INTERRUPT_GRACE_SECONDS
+                if not interrupt_sent:
+                    try:
+                        await client.beta.sessions.events.send(
+                            session_id, events=[{"type": "user.interrupt"}]
+                        )
+                        interrupt_sent = True
+                    except APIConnectionError as exc:
+                        # Same outage as above: tried again on the next poll,
+                        # within the grace period, so the wait stays bounded.
+                        logger.warning("Could not interrupt session %s (%s); will retry", session_id, exc)
             await asyncio.sleep(self.params.poll_interval)
 
     async def _collect_checked(

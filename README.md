@@ -4,7 +4,7 @@
 
 # deep-research-client
 
-A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, Consensus Academic Search, Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, and Biomni (biomedical co-scientist), plus retrieval of ToxIndex Sage (chemical safety) conversations.
+A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, Consensus Academic Search, Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, Biomni (biomedical co-scientist), and ToxIndex (toxicology document search and Sage conversation retrieval).
 
 ## Features
 
@@ -118,9 +118,7 @@ export TOOLUNIVERSE_API_KEY="your-llm-key"  # falls back to OPENAI_API_KEY
 # export TOOLUNIVERSE_BASE_URL="https://your-server.example/v1"
 # Set DISABLE_TOOLUNIVERSE_PROVIDER=true to opt out of auto-detection.
 
-# For ToxIndex Sage (chemical safety / toxicology). A stub for research:
-# ToxIndex has no API route that submits a question yet, so the key only
-# verifies itself (`providers --check`) and retrieves finished conversations.
+# For ToxIndex (toxicology & regulatory document search, plus Sage retrieval)
 export TOXINDEX_API_KEY="your-toxindex-key"
 ```
 

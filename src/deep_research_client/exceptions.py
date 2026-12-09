@@ -308,27 +308,45 @@ class NoProvidersConfiguredError(ProviderNotConfiguredError):
 
     remedy = "set up at least one: an API key, a local CLI, or an optional package"
 
-    def __init__(self, detail: str = "No research providers available"):
-        """Build the error with no provider to name."""
+    def __init__(
+        self,
+        detail: str = "No research providers available",
+        remedy: Optional[str] = None,
+    ):
+        """Build the error with no provider to name.
+
+        Args:
+            detail: What was found, in place of a provider's own description.
+            remedy: Optional override for the class-level remedy (e.g. when a
+                provider *is* configured but must be named explicitly).
+        """
+        self._custom_remedy = remedy
+        if remedy is not None:
+            self.remedy = remedy
         super().__init__("", detail)
 
     def __reduce__(self) -> tuple:
-        """Rebuild through ``__init__``, which takes only the detail.
+        """Rebuild through ``__init__``, preserving any custom remedy.
 
         Returns:
             Callable and arguments that reconstruct an equal error
         """
-        return (type(self), (self.detail,))
+        return (type(self), (self.detail, self._custom_remedy))
 
     def actionable_message(self) -> str:
         """Render a message that names the next step without naming a provider.
 
-        The base's advice -- re-run with another provider -- does not apply
-        when there is no first one, so this points at discovery instead.
+        When a custom remedy was supplied (for example, pointing at an
+        already-configured provider that must be named with ``--provider``),
+        ``diagnosis`` already carries the right next step. Otherwise, point at
+        provider discovery.
 
         Returns:
-            The diagnosis, followed by the commands that find a provider to set up.
+            The diagnosis, followed by discovery commands when no custom remedy
+            was provided.
         """
+        if self._custom_remedy is not None:
+            return self.diagnosis
         return (
             f"{self.diagnosis}. Try: `deep-research-client providers` to list "
             f"what could be configured, and `deep-research-client providers "

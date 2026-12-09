@@ -572,6 +572,8 @@ In non-interactive mode the run is driven by an agent, and
 - `allowed_tools` defaults to a **read-only research set** (`["WebSearch", "WebFetch"]`),
   passed via `--allowedTools`. Tools not on the list are auto-denied (without
   blocking the run), so the agent cannot edit files or run shell commands.
+  Passing an empty value (e.g., `--param allowed_tools=`) sets an empty
+  allowlist (`[]`) rather than restoring the default.
 - `skip_permissions` defaults to **`False`**. Setting it `True` adds
   `--dangerously-skip-permissions`, which bypasses every permission check and
   **makes `allowed_tools` a no-op** (all tools become available). Only enable it

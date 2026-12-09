@@ -1,14 +1,84 @@
 """Provider-specific parameter models using Pydantic for validation."""
 
-from typing import Optional, Literal, List, Type, Any, Dict
+import json
+import types
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Type, Union, get_args, get_origin
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 from .artifact_selection import DEFAULT_MAX_BYTES, split_name_list
 from .toolsets.tooluniverse import ToolUniverseMixin, ToolUniverseSelection
 
 
+def _is_list_annotation(annotation: Any) -> bool:
+    """Return True if a field type annotation accepts ``list`` (including ``Optional[list[...]]``).
+
+    Checks only ``list`` (not ``tuple``, ``Sequence``, or ``set``).
+
+    >>> _is_list_annotation(list[str])
+    True
+    >>> _is_list_annotation(Optional[List[str]])
+    True
+    >>> _is_list_annotation(Optional[str])
+    False
+    """
+    origin = get_origin(annotation)
+    if origin is list:
+        return True
+    if origin is Union or origin is types.UnionType:
+        return any(_is_list_annotation(arg) for arg in get_args(annotation))
+    return False
+
+
+def parse_list_param(value: str) -> list[Any]:
+    """Parse a CLI/string value for a list-typed provider parameter.
+
+    Accepts either a JSON list (useful when an item itself contains a comma) or
+    a comma-separated string with surrounding whitespace stripped from each item.
+
+    >>> parse_list_param("pubmed.ncbi.nlm.nih.gov, orpha.net")
+    ['pubmed.ncbi.nlm.nih.gov', 'orpha.net']
+    >>> parse_list_param('["orpha.net", "a,b"]')
+    ['orpha.net', 'a,b']
+    >>> parse_list_param("")
+    []
+    """
+    stripped = value.strip()
+    if not stripped:
+        return []
+    if stripped.startswith("["):
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON list: {value!r} ({exc.msg})") from exc
+        if not isinstance(parsed, list):
+            raise ValueError(f"Expected a JSON list, got {type(parsed).__name__}: {value!r}")
+        return parsed
+    return [part.strip() for part in stripped.split(",") if part.strip()]
+
+
+def _has_before_field_validator(cls: type[BaseModel], field_name: str) -> bool:
+    """Return True if ``cls`` defines a ``mode='before'`` field validator for ``field_name``."""
+    return any(
+        dec.info.mode == "before"
+        and (field_name in dec.info.fields or "*" in dec.info.fields)
+        for dec in cls.__pydantic_decorators__.field_validators.values()
+    )
+
+
+def _compute_coercible_list_fields(cls: type[BaseModel]) -> frozenset[str]:
+    """Return field names on ``cls`` eligible for default string-to-list coercion."""
+    return frozenset(
+        field_name
+        for field_name, field_info in cls.model_fields.items()
+        if _is_list_annotation(field_info.annotation)
+        and not _has_before_field_validator(cls, field_name)
+    )
+
+
 class BaseProviderParams(BaseModel):
     """Base provider parameters that all providers can accept."""
+
+    _coercible_list_fields: ClassVar[frozenset[str]] = frozenset()
 
     model: Optional[str] = Field(
         default=None, description="Model to use for this provider")
@@ -30,6 +100,33 @@ class BaseProviderParams(BaseModel):
         extra="forbid",  # Reject unknown fields
         validate_assignment=True  # Validate on assignment
     )
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        cls._coercible_list_fields = _compute_coercible_list_fields(cls)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_list_fields(cls, data: Any) -> Any:
+        """Coerce string values for list-typed fields before Pydantic validation (#136)."""
+        if not isinstance(data, dict):
+            return data
+        updated: Optional[dict[str, Any]] = None
+        for field_name, value in data.items():
+            if not isinstance(value, str) or field_name not in cls._coercible_list_fields:
+                continue
+            field_info = cls.model_fields[field_name]
+            if updated is None:
+                updated = dict(data)
+            parsed = parse_list_param(value)
+            # Preserve None for Optional[List[...]] fields whose default is None.
+            updated[field_name] = None if not parsed and field_info.default is None else parsed
+        return updated if updated is not None else data
+
+
+# __pydantic_init_subclass__ only runs for subclasses, so initialize the base class explicitly.
+BaseProviderParams._coercible_list_fields = _compute_coercible_list_fields(BaseProviderParams)
 
 
 class PerplexityParams(BaseProviderParams):
@@ -523,15 +620,6 @@ class ToxIndexParams(BaseProviderParams):
             "condensing Markdown or long research prompts near a word boundary."
         ),
     )
-
-    @field_validator("bricks", mode="before")
-    @classmethod
-    def _parse_bricks(cls, value: Any) -> Any:
-        """Accept a comma-separated brick string from CLI ``--param bricks=a,b``."""
-        if isinstance(value, str):
-            items = [part.strip() for part in value.split(",") if part.strip()]
-            return items or None
-        return value
 
 
 class CyberianParams(ToolUniverseMixin, BaseProviderParams):
@@ -1106,12 +1194,82 @@ def get_provider_params_class(provider_name: str) -> type[BaseProviderParams]:
     return params_class
 
 
+def is_list_param_field(provider_name: str, field_name: str) -> bool:
+    """Return True if ``field_name`` is a list-typed parameter on ``provider_name``.
+
+    >>> is_list_param_field("mock", "allowed_domains")
+    True
+    >>> is_list_param_field("mock", "response_delay")
+    False
+    >>> is_list_param_field("nonexistent", "allowed_domains")
+    False
+    """
+    params_class = PROVIDER_PARAMS_REGISTRY.get(provider_name)
+    if params_class is None:
+        return False
+    field_info = params_class.model_fields.get(field_name)
+    if field_info is None:
+        return False
+    return _is_list_annotation(field_info.annotation)
+
+
+def uses_default_list_coercion(provider_name: str, field_name: str) -> bool:
+    """Return True if ``field_name`` uses :class:`BaseProviderParams` default list coercion.
+
+    Returns False for list fields that define their own ``mode='before'``
+    field validator (such as ``ArtifactSelectionParams.artifact_include_globs``).
+
+    >>> uses_default_list_coercion("mock", "allowed_domains")
+    True
+    >>> uses_default_list_coercion("openscientist", "artifact_include_globs")
+    False
+    """
+    params_class = PROVIDER_PARAMS_REGISTRY.get(provider_name)
+    if params_class is None:
+        return False
+    return field_name in params_class._coercible_list_fields
+
+
+def normalize_list_params(provider_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy of ``params`` with string-valued list fields coerced to lists.
+
+    Used by cache-key generation so equivalent spellings (``"a,b"``, ``"a, b"``,
+    ``["a", "b"]``, and ``'["a","b"]'``) hash to the same cache key.
+
+    >>> normalize_list_params("mock", {"allowed_domains": "a.org, b.org"})
+    {'allowed_domains': ['a.org', 'b.org']}
+    >>> normalize_list_params("toxindex", {"bricks": ""})
+    {'bricks': None}
+    >>> normalize_list_params("openscientist", {"artifact_include_globs": " a , , a "})
+    {'artifact_include_globs': ['a']}
+    """
+    params_class = PROVIDER_PARAMS_REGISTRY.get(provider_name)
+    if params_class is None or not params:
+        return dict(params)
+    normalized = dict(params)
+    for field_name, value in params.items():
+        if not isinstance(value, str):
+            continue
+        if field_name in params_class._coercible_list_fields:
+            parsed = parse_list_param(value)
+            field_info = params_class.model_fields[field_name]
+            normalized[field_name] = None if not parsed and field_info.default is None else parsed
+        elif is_list_param_field(provider_name, field_name):
+            normalized[field_name] = list(split_name_list(value))
+    return normalized
+
+
 def create_provider_params(
     provider_name: str,
     model: Optional[str] = None,
     provider_params: Optional[Dict[str, Any]] = None
 ) -> BaseProviderParams:
     """Create and validate provider parameters.
+
+    String values for list-typed fields (such as ``allowed_domains``) are
+    coerced on :class:`BaseProviderParams` via :func:`parse_list_param`: JSON
+    lists (starting with ``[``) are parsed with ``json.loads`` and plain
+    strings are split on commas (issue #136).
 
     Args:
         provider_name: Name of the provider

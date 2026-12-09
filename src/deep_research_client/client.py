@@ -25,7 +25,7 @@ from .models import (
 )
 from .ontologies import OntologyConfig
 from .providers import ProviderRegistry, ResearchProvider
-from .provider_params import BaseProviderParams, create_provider_params
+from .provider_params import BaseProviderParams, create_provider_params, normalize_list_params
 
 _TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
 
@@ -532,7 +532,7 @@ class DeepResearchClient:
         Returns:
             Parameters to key the cache entry by, or None when there are none.
         """
-        effective_params = dict(provider_params or {})
+        effective_params = normalize_list_params(provider_name, provider_params or {})
         # Canonicalize the mixin shorthand so true and an explicit default
         # selection represent the same composition, independently of host LLM.
         if provider_name != "tooluniverse" and "tooluniverse" in effective_params:

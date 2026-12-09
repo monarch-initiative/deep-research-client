@@ -114,7 +114,7 @@ def test_every_collected_page_is_either_a_citation_or_listed_as_uncited(recorded
     assert not cited & set(uncited)
     assert len(uncited) == len(set(uncited))
     assert cited | set(uncited) == {source["url"] for source in recorded["sources"]}
-    assert all(source["title"] for source in result.run_metadata["sources_uncited"])
+    assert all(set(source) == {"title", "url"} for source in result.run_metadata["sources_uncited"])
 
 
 def test_run_metadata_lists_each_search_and_fetch_in_order(recorded):

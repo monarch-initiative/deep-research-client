@@ -21,7 +21,7 @@ Complete reference for all supported research providers.
 | Unsloth Studio | `UNSLOTH_API_KEY` (key made in a local Studio) | Web research on a local, open model; no hosted model involved | Slow |
 | RSS Agent | `RSS_AGENT_DIR` (local checkout) + `ANTHROPIC_API_KEY` | Digest of recent papers from feeds, Crossref, bioRxiv | Slow |
 | DeepER-Med | (stub - no API yet) | Evidence-based agentic medical research (arXiv:2604.15456) | n/a |
-| ToxIndex | (stub - no submit API yet; `TOXINDEX_API_KEY` for retrieval) | Chemical safety and toxicology agent (Sage), cited to tool calls | n/a |
+| ToxIndex | `TOXINDEX_API_KEY` | Toxicology & regulatory document search (Kiln), plus Sage conversation retrieval | Fast |
 
 See [Capabilities, Resources & Archetypes](capabilities.md) for the vocabulary
 used to describe each provider, including why a conventional deep-research tool
@@ -72,7 +72,7 @@ and the value is recorded in the report's `provider_config.timeout`.
 | Antigravity | How long the whole `agy` run may take before it is killed. `agy`'s own `--print-timeout` is left at its default of no limit, so this outer kill governs; set `print_timeout` to pass one through | 1800 s |
 | Biomni | The agent's `timeout_seconds`: a limit on each generated code execution, not the run. The `timeout` provider parameter overrides the config timeout, so passing both `--timeout` and `--param timeout=` is rejected | 3600 s |
 | RSS Agent | How long the whole `rss_agent_claude` pipeline run may take before it is killed | 3600 s |
-| ToxIndex | Timeout on each HTTP request (retrieval and `providers --check`; research is a stub) | 60 s |
+| ToxIndex | Timeout on each HTTP request (`document-search`, conversation retrieval, and `providers --check`) | 60 s |
 | Unsloth Studio | How long the whole research run may take before it is cancelled in Studio. Cancelling the run and deleting its chat thread come after the deadline and can each take up to 60 s if Studio is slow to answer, so a timed-out run may return up to about two minutes late | 1800 s |
 | ToolUniverse | **Not supported**: refused. Use `--param request_timeout=` for each LLM request | n/a |
 | DeepER-Med | **Not supported**: stub, nothing runs | n/a |
@@ -1144,44 +1144,68 @@ change.
 
 ---
 
-## ToxIndex Sage (Stub, with retrieval)
+## ToxIndex (Document Search & Sage Retrieval)
 
 [ToxIndex](https://toxindex.com) (Insilica) is a **toxicology-specific**
-platform. Its conversational agent, Sage, answers chemical safety and hazard
-questions over curated toxicology datasets, a regulatory document index and
-structure-based predictors, citing every claim to the tool call behind it. It
-is not a general literature research agent.
+platform serving curated toxicology datasets (Kiln), a regulatory and
+scientific document index, live predictions (ToxJobs), and a conversational
+agent (Sage).
 
-### Why it is a stub
+### Modes
 
-ToxIndex's bearer-authenticated API (`https://platform.toxindex.com/v1`,
-OpenAPI at `/v1/openapi.json`) can **read** a Sage conversation but cannot
-**start** one, as of 2026-10-28:
+| Model | Aliases | What it does |
+|-------|---------|--------------|
+| `document-search` *(default)* | `document_search`, `kiln-search`, `search`, `toxindex` | Full-text search over licensed Kiln document bricks (`GET /v1/kiln/search`), returning ranked documents, matched passages, and SHA-256 provenance |
+| `sage` | `toxindex-sage` | Retrieval only (`toxindex-conversation <id>`). Calling `research()` with `--model sage` raises `NotImplementedError` because ToxIndex's A2A endpoint (`/a2a`) still returns `501 {"error": "not implemented"}` as of 2026-12-08 |
 
-- the REST spec has no route that sends a message to Sage;
-- the A2A endpoint its agent card advertises (`/a2a`) accepts the key and then
-  answers every JSON-RPC method (`message/send`, `message/stream`, `tasks/get`)
-  with `501 {"error": "not implemented"}`.
-
-So `research()` raises `NotImplementedError` and `is_available()` is always
-`False`. The class declares `stub_reason`, not `credential_env_var`, because
-setting the key does not make research work. Once a submit route ships, swap
-the two and fill in `research()`.
-
-### What works
+### Setup & usage
 
 ```bash
 export TOXINDEX_API_KEY="your-key"   # minted at https://platform.toxindex.com/settings/keys
 # Optional: another API root (defaults to https://platform.toxindex.com/v1)
 # export TOXINDEX_BASE_URL="https://platform.toxindex.com/v1"
 
-# Verify the key (GET /whoami). Reports UNREACHABLE even when the key is
-# accepted, since Sage cannot take work over the API yet; the detail says which.
+# Verify the key (GET /whoami)
 deep-research-client providers --check --provider toxindex
 
+# Search licensed Kiln toxicology & regulatory documents
+deep-research-client research "bisphenol A genotoxicity" --provider toxindex --output tox-report.md
+
+# Restrict to specific Kiln bricks or cap results
+deep-research-client research "carbamate cholinesterase inhibition" \
+  --provider toxindex --param limit=10 --param bricks=lit-pmc,sccs-opinions
+
 # Ask Sage in the web app, then fetch the finished conversation as a report
-deep-research-client toxindex-conversation <conversation-id> --output report.md
+deep-research-client toxindex-conversation <conversation-id> --output sage-report.md
 ```
+
+### Writing succinct search prompts
+
+Kiln's `/kiln/search` performs full-text search across every term in the query
+string. Short, focused prompts (~2–15 words naming a substance, endpoint, or
+disease, e.g. `"bisphenol A genotoxicity"` or
+`"contact dermatitis pathophysiology molecular mechanisms"`) give the best
+recall and fastest responses.
+
+Long structured Markdown prompts (such as DisMech disease templates) contain
+section headers and formatting instructions that drop full-text recall to zero
+if sent verbatim. `ToxIndexProvider` automatically condenses structured
+Markdown prompts before calling `/kiln/search` — stripping YAML frontmatter,
+template boilerplate, placeholder fields like `(if available)`, and
+formatting/output sections, and truncating at a word boundary to
+`query_char_limit` (default `160` characters). Both the original query and the
+condensed `search_query` actually sent are recorded in the report frontmatter
+under `run_metadata`.
+
+### Parameters (`ToxIndexParams`)
+
+- `limit` (int, default `20`, range `1..100`): maximum matching documents to return.
+- `bricks` (list of strings or comma-separated string, optional): Kiln brick
+  slugs to restrict search to; omit to search every licensed brick.
+- `query_char_limit` (int, default `160`, range `20..500`): maximum characters
+  sent to `/kiln/search` after query condensation.
+
+### Retrieving Sage conversations
 
 The conversation id is in the ToxIndex app's URL. From Python:
 

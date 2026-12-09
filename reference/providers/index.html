@@ -5406,6 +5406,12 @@ collected page. Nothing else in the report is changed.
 A citation the model wrote some other way stays unlinked, so a completed
 report can come back with fewer citations than it appears to make, or none;
 check <code>sources_cited</code> in <code>run_metadata</code>.</p>
+<p>The collected pages the report does not cite are listed, once each, as
+<code>sources_uncited</code> in <code>run_metadata</code>, each as <code>{title, url}</code> (<code>title</code> is empty
+when a page has none). They are kept because a small model often finds more
+than it uses, and a page it left out can still be worth reading. They are not
+citations: nothing in the report rests on them, so they are not in <code>citations</code>,
+the <code>--separate-citations</code> file, or the reference check.</p>
 <p>A run that fails or is cancelled raises an error, even when Studio saved a
 partial report. A run that exceeds <code>--timeout</code> is cancelled in Studio, so it
 does not go on using the GPU, and raises <code>ProviderTimeoutError</code>.</p>

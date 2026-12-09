@@ -1026,11 +1026,15 @@ class ClaudeManagedProvider(ResearchProvider):
                     )
                     give_up_at = time.monotonic() + _INTERRUPT_GRACE_SECONDS
                 elif time.monotonic() > give_up_at:
+                    why = (
+                        "being interrupted"
+                        if interrupt_sent
+                        else "the timeout (the interrupt could not be sent)"
+                    )
                     raise ProviderTimeoutError(
                         self.name,
                         f"session {session_id} did not settle {_INTERRUPT_GRACE_SECONDS}s "
-                        f"after {'being interrupted' if interrupt_sent else 'the timeout (the interrupt could not be sent)'}; "
-                        f"collect it later with --param session_id={session_id}",
+                        f"after {why}; collect it later with --param session_id={session_id}",
                     )
                 if not interrupt_sent:
                     try:

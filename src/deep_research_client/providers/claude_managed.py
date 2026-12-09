@@ -762,9 +762,10 @@ class ClaudeManagedProvider(ResearchProvider):
     credential_env_var = "ANTHROPIC_API_KEY"
     credential_label = "Claude Managed Agents"
     credential_noun = "Anthropic"
-    # A run costs several dollars (capped by max_cost_usd), so it is a fallback
-    # only when named.
+    # A run costs several dollars (capped by max_cost_usd), so it must never
+    # run automatically as a fallback or when no --provider is named.
     automatic_fallback = False
+    auto_select = False
     timeout_meaning = (
         "how long the session may run, repair turns included, before it is "
         "interrupted and its outputs collected "

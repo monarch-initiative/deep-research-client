@@ -623,18 +623,28 @@ class DeepResearchClient:
         if provider:
             ordered = [provider]
         else:
-            # automatic_fallback guards this route too: a provider costly
-            # enough to run only when named must not be picked for a caller
-            # who named nobody.
+            # auto_select guards the unnamed route: costly providers (such as
+            # claude_managed) must not start for a caller who named nobody,
+            # while free local providers (such as unsloth) can still run when
+            # they are the only configured provider. produces_real_reports is
+            # intentionally not filtered here so ENABLE_MOCK_PROVIDER=true
+            # works when enabled.
             available = self.registry.get_available_providers()
-            unnamed = [c.name for c in available if c.automatic_fallback]
-            if available and not unnamed:
-                raise NoProvidersConfiguredError(
-                    "No provider is available that runs without being named ("
-                    + ", ".join(c.name for c in available)
-                    + " run only when named, with --provider)"
+            first_auto = self.registry.get_first_auto_selectable()
+            if available and first_auto is None and not extra:
+                names = [c.name for c in available]
+                verb = "runs" if len(names) == 1 else "run"
+                remedy = (
+                    f"re-run with --provider {names[0]}"
+                    if len(names) == 1
+                    else "re-run with --provider <name>"
                 )
-            ordered = unnamed[:1]
+                raise NoProvidersConfiguredError(
+                    f"No provider is available that runs without being named "
+                    f"({', '.join(names)} {verb} only when named)",
+                    remedy=remedy,
+                )
+            ordered = [first_auto.name] if first_auto else []
 
         for name in extra:
             if name not in ordered:

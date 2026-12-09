@@ -52,10 +52,18 @@ class ResearchProvider(ABC):
     produces_real_reports: ClassVar[bool] = True
 
     #: Whether the *automatic* fallback ordering (``fallback=True``) may pick
-    #: this provider. False for one whose run is costly enough that it should
-    #: happen only when asked for: a cheap run that failed must not turn into
-    #: an expensive one nobody chose. Naming it as a fallback still works.
+    #: this provider. False for one whose run is costly enough or whose quality
+    #: is unpredictable enough that it should not silently replace a failed
+    #: primary run. Naming it as a fallback still works.
     automatic_fallback: ClassVar[bool] = True
+
+    #: Whether this provider may be picked automatically when the caller names
+    #: no ``--provider``. False for costly providers (such as ``claude_managed``)
+    #: that should never start without being explicitly named, even when no
+    #: other provider is configured. Separate from :attr:`automatic_fallback`
+    #: so free local providers like ``unsloth`` can stay out of fallback while
+    #: still running when they are the only configured provider.
+    auto_select: ClassVar[bool] = True
 
     #: What ``ProviderConfig.timeout`` limits for this provider, as a phrase
     #: that completes "the timeout is ...". The same number means different
@@ -245,6 +253,17 @@ class ProviderRegistry:
         return [p for p in self._providers.values() if p.is_available()]
 
     def get_first_available(self) -> Optional[ResearchProvider]:
-        """Get the first available provider."""
+        """Get the first available provider.
+
+        Note: unnamed research runs use :meth:`get_first_auto_selectable` so
+        providers with ``auto_select = False`` are never started implicitly.
+        """
         available = self.get_available_providers()
         return available[0] if available else None
+
+    def get_first_auto_selectable(self) -> Optional[ResearchProvider]:
+        """Get the first available provider allowed on the unnamed route."""
+        for provider in self.get_available_providers():
+            if provider.auto_select:
+                return provider
+        return None

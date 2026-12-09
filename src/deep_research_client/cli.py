@@ -246,9 +246,9 @@ def _resolve_provider_hint(
         return provider
 
     preliminary_client = DeepResearchClient(cache_config=cache_config)
-    available = preliminary_client.get_available_providers()
-    if available:
-        return available[0]
+    first_auto = preliminary_client.registry.get_first_auto_selectable()
+    if first_auto is not None:
+        return first_auto.name
     return None
 
 

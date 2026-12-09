@@ -29,7 +29,7 @@ deep-research-client research [OPTIONS] [QUERY]
 
 | Option | Description |
 |--------|-------------|
-| `--provider TEXT` | Provider to use. `--help` names every registered provider, derived from the registry rather than restated here |
+| `--provider TEXT` | Provider to use (defaults to `claude_code` inside an active Claude Code session; required otherwise). `--help` names every registered provider |
 | `--model TEXT` | Model to use (overrides provider default) |
 | `--fallback` | If the chosen provider cannot do the work, try the other configured providers instead, in registration order (off by default) |
 | `--fallback-provider TEXT` | Provider to fall back to, in preference order (repeatable); implies `--fallback` |

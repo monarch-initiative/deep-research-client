@@ -246,10 +246,7 @@ def _resolve_provider_hint(
         return provider
 
     preliminary_client = DeepResearchClient(cache_config=cache_config)
-    first_auto = preliminary_client.registry.get_first_auto_selectable()
-    if first_auto is not None:
-        return first_auto.name
-    return None
+    return preliminary_client.get_default_provider()
 
 
 def _effective_research_options(
@@ -848,7 +845,11 @@ def research(
     query: Annotated[Optional[str], typer.Argument(
         help="Research query or question (not needed if using --template)")] = None,
     provider: Annotated[Optional[str], typer.Option(
-        help=f"Specific provider to use ({_registered_providers()})")] = None,
+        help=(
+            f"Specific provider to use ({_registered_providers()}). "
+            "Defaults to claude_code inside an active Claude Code session; "
+            "required otherwise"
+        ))] = None,
     model: Annotated[Optional[str], typer.Option(
         help="Model to use for the provider (overrides provider default)")] = None,
     fallback: Annotated[bool, typer.Option(

@@ -372,12 +372,19 @@ Note that `mock` is reached by `--fallback-provider mock` but never by
 the automatic ordering, so a real run that runs out of credits fails rather
 than quietly handing you a fabricated report.
 
-`claude_managed` is left out of the automatic ordering too, for cost: a run
-costs several dollars (up to its `max_cost_usd` cap), so a cheap run that
+## Default Provider
+
+When `--provider` (or `provider=` in Python) is omitted, `deep-research-client`
+defaults to `claude_code` **only** when running inside an active Claude Code
+session (local or cloud, detected via `CLAUDECODE`, `CLAUDE_CODE_REMOTE`, or
+`CLAUDE_CODE_ENTRYPOINT`) **and** `claude_code` is available. Outside a Claude
+Code session — or when `claude_code` is unavailable or disabled — you must pass
+`--provider <name>` explicitly.
+
+`claude_managed` is left out of the automatic fallback ordering too, for cost: a
+run costs several dollars (up to its `max_cost_usd` cap), so a cheap run that
 fails does not quietly become an expensive one. `--fallback-provider
-claude_managed` still reaches it. For the same reason it is never picked when
-no `--provider` is given; if it is the only provider available, the run stops
-and asks you to name it.
+claude_managed` still reaches it.
 
 `unsloth` is left out as well, for a different reason: its reports come from
 whichever local model Unsloth Studio has loaded, often a small one, so a

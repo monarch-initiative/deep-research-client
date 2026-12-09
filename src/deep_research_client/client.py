@@ -6,7 +6,7 @@ import logging
 import os
 import time
 from datetime import datetime
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Optional, Union
 
 from .cache import CacheManager
@@ -26,6 +26,38 @@ from .models import (
 from .ontologies import OntologyConfig
 from .providers import ProviderRegistry, ResearchProvider
 from .provider_params import BaseProviderParams, create_provider_params
+
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
+
+
+def in_claude_code_session(env: Optional[Mapping[str, str]] = None) -> bool:
+    """Return True when running inside an active Claude Code session (local or cloud).
+
+    Claude Code sets ``CLAUDECODE=1`` in spawned subprocesses,
+    ``CLAUDE_CODE_REMOTE=true`` in cloud/remote sessions, and
+    ``CLAUDE_CODE_ENTRYPOINT`` (e.g. ``cli``, ``vscode``, ``sdk-py``) for the
+    host entry point.
+
+    >>> in_claude_code_session({})
+    False
+    >>> in_claude_code_session({"CLAUDECODE": "1"})
+    True
+    >>> in_claude_code_session({"CLAUDE_CODE_REMOTE": "true"})
+    True
+    >>> in_claude_code_session({"CLAUDE_CODE_ENTRYPOINT": "cli"})
+    True
+    >>> in_claude_code_session({"CLAUDECODE": "0", "CLAUDE_CODE_REMOTE": "false"})
+    False
+    """
+    source = os.environ if env is None else env
+    if source.get("CLAUDECODE", "").strip().lower() in _TRUTHY_ENV_VALUES:
+        return True
+    if source.get("CLAUDE_CODE_REMOTE", "").strip().lower() in _TRUTHY_ENV_VALUES:
+        return True
+    if source.get("CLAUDE_CODE_ENTRYPOINT", "").strip():
+        return True
+    return False
+
 
 logger = logging.getLogger(__name__)
 
@@ -555,6 +587,21 @@ class DeepResearchClient:
 
         return effective_params or None
 
+    def get_default_provider(self, env: Optional[Mapping[str, str]] = None) -> Optional[str]:
+        """Return the implicit default provider name, or None when one must be named.
+
+        Defaults to ``claude_code`` only when running inside an active Claude
+        Code session (local or cloud) *and* ``claude_code`` is registered and
+        available. Otherwise returns ``None`` so the caller must specify
+        ``--provider`` / ``provider=`` explicitly (issue #139).
+        """
+        if not in_claude_code_session(env):
+            return None
+        claude_code = self.registry.get_provider("claude_code")
+        if claude_code is not None and claude_code.is_available():
+            return claude_code.name
+        return None
+
     def _fallback_candidates(
         self,
         provider: Optional[str],
@@ -586,6 +633,7 @@ class DeepResearchClient:
             # become six one-letter providers. The singular form is the obvious
             # thing to reach for next to a list, so honour it.
             extra = [fallback]
+            explicit_fallback = True
         elif fallback is None or isinstance(fallback, bool):
             # None arrives the same way the bare string does -- a wrapper
             # passing config.get("fallback") for an absent key -- and means
@@ -602,11 +650,13 @@ class DeepResearchClient:
                 if fallback
                 else []
             )
+            explicit_fallback = False
         else:
             # An explicit list is an instruction, so names are kept even when
             # unavailable: each one then reports why it could not be used,
             # rather than vanishing from the trail without explanation.
             extra = list(fallback)
+            explicit_fallback = bool(extra)
 
         # Names are checked before any provider is called. A typo found
         # mid-run would abort after the first provider had already been paid
@@ -623,28 +673,33 @@ class DeepResearchClient:
         if provider:
             ordered = [provider]
         else:
-            # auto_select guards the unnamed route: costly providers (such as
-            # claude_managed) must not start for a caller who named nobody,
-            # while free local providers (such as unsloth) can still run when
-            # they are the only configured provider. produces_real_reports is
-            # intentionally not filtered here so ENABLE_MOCK_PROVIDER=true
-            # works when enabled.
-            available = self.registry.get_available_providers()
-            first_auto = self.registry.get_first_auto_selectable()
-            if available and first_auto is None and not extra:
-                names = [c.name for c in available]
-                verb = "runs" if len(names) == 1 else "run"
-                remedy = (
-                    f"re-run with --provider {names[0]}"
-                    if len(names) == 1
-                    else "re-run with --provider <name>"
-                )
-                raise NoProvidersConfiguredError(
-                    f"No provider is available that runs without being named "
-                    f"({', '.join(names)} {verb} only when named)",
-                    remedy=remedy,
-                )
-            ordered = [first_auto.name] if first_auto else []
+            # Implicit default is claude_code only inside an active Claude Code
+            # session (local or cloud) when claude_code is available (issue #139).
+            # Outside that context, callers must name a provider explicitly
+            # unless they already passed an explicit fallback list.
+            default_provider = self.get_default_provider()
+            if default_provider is not None:
+                ordered = [default_provider]
+            elif explicit_fallback:
+                ordered = []
+            else:
+                available = [c.name for c in self.registry.get_available_providers()]
+                if available:
+                    if in_claude_code_session():
+                        reason = "No default provider is available (claude_code is not available)"
+                    else:
+                        reason = "No default provider outside a Claude Code session"
+                    remedy = (
+                        f"re-run with --provider {available[0]}"
+                        if len(available) == 1
+                        else "re-run with --provider <name>"
+                    )
+                    raise NoProvidersConfiguredError(
+                        f"{reason}; specify one explicitly with --provider "
+                        f"(available: {', '.join(available)})",
+                        remedy=remedy,
+                    )
+                ordered = []
 
         for name in extra:
             if name not in ordered:

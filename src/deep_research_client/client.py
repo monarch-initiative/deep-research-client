@@ -321,18 +321,17 @@ class DeepResearchClient:
         )
         self.registry.register(self._create_provider("deeper_med", deeper_med_config))
 
-        # ToxIndex is a stub too -- Sage has no submit route -- so it is also
-        # registered unconditionally and never available. The key is still
-        # passed along: it serves `providers --check` and conversation retrieval.
-        # The literal, not the module's constant: importing the module here
-        # would undo the lazy loading every other provider gets.
-        toxindex_config = ProviderConfig(
-            name="toxindex",
-            api_key=os.getenv("TOXINDEX_API_KEY"),
-            base_url=os.getenv("TOXINDEX_BASE_URL"),
-            enabled=True,
-        )
-        self.registry.register(self._create_provider("toxindex", toxindex_config))
+        # ToxIndex provider - Kiln full-text document search (and Sage
+        # conversation retrieval). Registered whenever TOXINDEX_API_KEY is set.
+        toxindex_key = os.getenv("TOXINDEX_API_KEY")
+        if toxindex_key:
+            toxindex_config = ProviderConfig(
+                name="toxindex",
+                api_key=toxindex_key,
+                base_url=os.getenv("TOXINDEX_BASE_URL"),
+                enabled=True,
+            )
+            self.registry.register(self._create_provider("toxindex", toxindex_config))
 
         # Mock provider only if explicitly requested via environment
         if os.getenv("ENABLE_MOCK_PROVIDER", "").lower() in ("true", "1", "yes"):

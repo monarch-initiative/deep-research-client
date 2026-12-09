@@ -495,11 +495,43 @@ class RssAgentParams(BaseProviderParams):
 
 
 class ToxIndexParams(BaseProviderParams):
-    """Parameters specific to the ToxIndex provider stub.
+    """Parameters specific to the ToxIndex provider.
 
-    None yet: ToxIndex has no route that submits a question to Sage, so there
-    is nothing to tune. Fields will be added once one ships.
+    Default mode (``document-search``) runs full-text search over licensed Kiln
+    reference and regulatory document bricks (``POST /v1/tools/document_search``).
     """
+
+    limit: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        description="Maximum number of matching documents to return from ToxIndex Kiln search",
+    )
+    bricks: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Optional list of Kiln brick slugs to restrict search to (e.g. "
+            "['lit-pmc', 'sccs-opinions']). Omit to search every licensed brick."
+        ),
+    )
+    query_char_limit: int = Field(
+        default=160,
+        ge=20,
+        le=500,
+        description=(
+            "Maximum number of characters sent to ToxIndex full-text search after "
+            "condensing Markdown or long research prompts near a word boundary."
+        ),
+    )
+
+    @field_validator("bricks", mode="before")
+    @classmethod
+    def _parse_bricks(cls, value: Any) -> Any:
+        """Accept a comma-separated brick string from CLI ``--param bricks=a,b``."""
+        if isinstance(value, str):
+            items = [part.strip() for part in value.split(",") if part.strip()]
+            return items or None
+        return value
 
 
 class CyberianParams(ToolUniverseMixin, BaseProviderParams):

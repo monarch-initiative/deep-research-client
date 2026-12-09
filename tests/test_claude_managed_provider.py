@@ -492,17 +492,22 @@ def test_only_markdown_outside_the_workspace_is_read_as_evidence(name, candidate
 @pytest.mark.parametrize(
     "name,globs,candidate",
     [
-        ("PLAN.md", [], True),
-        # The report is the result body, not an artifact; the policy denies it.
-        ("REPORT.md", [], True),
+        # The plan is the coordinator's scratch file; the session keeps it.
+        ("PLAN.md", [], False),
+        ("PLAN.md", ["*.md"], True),
+        # The report is the result body, not an artifact.
+        ("REPORT.md", [], False),
         ("hodges-1971-clinical-manifestations.md", [], False),
         ("hodges-1971-clinical-manifestations.pdf", [], False),
         ("hodges-1971-clinical-manifestations.md", ["*.md"], True),
         ("Hodges-1971.PDF", ["*.pdf"], True),
     ],
 )
-def test_only_the_plan_is_an_artifact_unless_evidence_is_asked_for(name, globs, candidate):
-    """A run leaves ~200 evidence files; committing them made dismech PRs ~200 files each."""
+def test_no_session_file_is_an_artifact_unless_asked_for(name, globs, candidate):
+    """A run leaves ~200 evidence files; committing them made dismech PRs ~200 files each.
+
+    PLAN.md is not saved either: downstream (dismech) linked it from every report.
+    """
     assert is_artifact_candidate(name, globs) is candidate
 
 

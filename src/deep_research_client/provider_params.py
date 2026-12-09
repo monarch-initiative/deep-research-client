@@ -696,10 +696,11 @@ class ClaudeManagedParams(ArtifactSelectionParams):
     turn. ``model`` is the coordinator's model: a Claude model ID or one of the
     card aliases (``opus``, ``sonnet``). ``retriever_model`` is the retrievers'.
     Artifact selection is inherited from :class:`ArtifactSelectionParams`, with
-    one provider default: only ``PLAN.md`` is returned as an artifact. The
-    retrievers' evidence files (around 200 a run) are read for the evidence
-    check and the citation list but not saved, unless named by
-    ``artifact_include_globs`` (``*.md`` for all of them).
+    one provider default: no session file is returned as an artifact unless
+    named by ``artifact_include_globs``. The coordinator's ``PLAN.md`` stays in
+    the session, and the retrievers' evidence files (around 200 a run) are
+    read for the evidence check and the citation list but not saved
+    (``*.md`` saves all of them).
 
     >>> params = ClaudeManagedParams(max_cost_usd=2.5)
     >>> (params.retriever_model, params.max_iterations, params.max_cost_usd)

@@ -785,9 +785,11 @@ params = ClaudeManagedParams(
 )
 ```
 
-Only `PLAN.md` comes back as an artifact by default. The evidence files, around
-200 a run, are downloaded and used for the evidence check and the citation
-list, but not saved with the report: they are the provider's working store, and
+No artifacts come back by default, so the report has no `artifacts:`
+frontmatter or `## Artifacts` section. The coordinator's `PLAN.md` is read by
+the grader inside the session but not saved with the report. The evidence
+files, around 200 a run, are downloaded and used for the evidence check and the
+citation list, but not saved either: they are the provider's working store, and
 the session keeps them. To save them too, name them with
 `artifact_include_globs` (`--param 'artifact_include_globs=*.md'` for all).
 The other artifact selection fields work as described in
@@ -807,8 +809,7 @@ The other artifact selection fields work as described in
 4. The session's files are listed through the Files API (`scope_id` = session)
    and downloaded. `REPORT.md` is the report. Markdown files with evidence
    frontmatter are the evidence, and each one's first identifier (or URL) is a
-   citation. `PLAN.md`, and any file named by `artifact_include_globs`, become
-   artifacts. Files come back flat: `citations/hodges-1971.md` is listed as `hodges-1971.md`.
+   citation. Only files named by `artifact_include_globs` become artifacts. Files come back flat: `citations/hodges-1971.md` is listed as `hodges-1971.md`.
    Findings cards (`*.findings.md`) are never read as evidence, so a card
    cannot anchor its own quotes.
 5. If the evidence check fails, the failures are sent back for a repair turn,

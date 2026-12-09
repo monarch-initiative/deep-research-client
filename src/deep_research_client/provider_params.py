@@ -125,6 +125,7 @@ class BaseProviderParams(BaseModel):
         return updated if updated is not None else data
 
 
+# __pydantic_init_subclass__ only runs for subclasses, so initialize the base class explicitly.
 BaseProviderParams._coercible_list_fields = _compute_coercible_list_fields(BaseProviderParams)
 
 
@@ -1227,6 +1228,35 @@ def uses_default_list_coercion(provider_name: str, field_name: str) -> bool:
     if params_class is None:
         return False
     return field_name in params_class._coercible_list_fields
+
+
+def normalize_list_params(provider_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy of ``params`` with string-valued list fields coerced to lists.
+
+    Used by cache-key generation so equivalent spellings (``"a,b"``, ``"a, b"``,
+    ``["a", "b"]``, and ``'["a","b"]'``) hash to the same cache key.
+
+    >>> normalize_list_params("mock", {"allowed_domains": "a.org, b.org"})
+    {'allowed_domains': ['a.org', 'b.org']}
+    >>> normalize_list_params("toxindex", {"bricks": ""})
+    {'bricks': None}
+    >>> normalize_list_params("openscientist", {"artifact_include_globs": " a , , a "})
+    {'artifact_include_globs': ['a']}
+    """
+    params_class = PROVIDER_PARAMS_REGISTRY.get(provider_name)
+    if params_class is None or not params:
+        return dict(params)
+    normalized = dict(params)
+    for field_name, value in params.items():
+        if not isinstance(value, str):
+            continue
+        if field_name in params_class._coercible_list_fields:
+            parsed = parse_list_param(value)
+            field_info = params_class.model_fields[field_name]
+            normalized[field_name] = None if not parsed and field_info.default is None else parsed
+        elif is_list_param_field(provider_name, field_name):
+            normalized[field_name] = list(split_name_list(value))
+    return normalized
 
 
 def create_provider_params(

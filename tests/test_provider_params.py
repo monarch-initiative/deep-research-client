@@ -351,12 +351,13 @@ def test_cli_research_param_rejects_malformed_json_and_keeps_scalar_last_wins(tm
 
 
 def test_cli_parse_empty_optional_list_preserves_none():
-    """Single --param bricks= flows through BaseProviderParams and maps to None."""
+    """Single or repeated empty --param bricks= flows through BaseProviderParams and maps to None."""
     from deep_research_client.cli import _parse_cli_params
 
-    raw = _parse_cli_params(["bricks="], provider_name="toxindex")
-    params = create_provider_params("toxindex", provider_params=raw)
-    assert params.bricks is None
+    for param_strs in (["bricks="], ["bricks=", "bricks="]):
+        raw = _parse_cli_params(param_strs, provider_name="toxindex")
+        params = create_provider_params("toxindex", provider_params=raw)
+        assert params.bricks is None
 
 
 def test_cli_and_python_api_agree_on_artifact_glob_fields():
@@ -396,3 +397,30 @@ def test_parse_cli_params_warns_on_repeated_scalar(caplog):
         )
     assert parsed["response_delay"] == "0.0"
     assert any("response_delay" in rec.message and "more than once" in rec.message for rec in caplog.records)
+
+
+def test_cache_key_normalizes_equivalent_list_param_spellings(tmp_path):
+    """Equivalent list-param spellings produce identical cache keys."""
+    from deep_research_client.cache import CacheManager
+    from deep_research_client.client import DeepResearchClient
+    from deep_research_client.models import CacheConfig
+
+    cache = CacheManager(CacheConfig(enabled=True, directory=str(tmp_path)))
+
+    def key_for(provider_name: str, provider_params: dict) -> str:
+        effective = DeepResearchClient._get_cache_provider_params(provider_name, provider_params)
+        return cache._get_cache_filename("q", provider_name, "m", effective)
+
+    domain_keys = {
+        key_for("mock", {"allowed_domains": "a.org,b.org"}),
+        key_for("mock", {"allowed_domains": "a.org, b.org"}),
+        key_for("mock", {"allowed_domains": ["a.org", "b.org"]}),
+        key_for("mock", {"allowed_domains": '["a.org","b.org"]'}),
+    }
+    assert len(domain_keys) == 1
+
+    artifact_keys = {
+        key_for("openscientist", {"artifact_include_globs": " a , , a "}),
+        key_for("openscientist", {"artifact_include_globs": ["a"]}),
+    }
+    assert len(artifact_keys) == 1

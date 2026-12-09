@@ -1824,7 +1824,9 @@ than quietly handing you a fabricated report.</p>
 <p><code>claude_managed</code> is left out of the automatic ordering too, for cost: a run
 costs several dollars (up to its <code>max_cost_usd</code> cap), so a cheap run that
 fails does not quietly become an expensive one. <code>--fallback-provider
-claude_managed</code> still reaches it.</p>
+claude_managed</code> still reaches it. For the same reason it is never picked when
+no <code>--provider</code> is given; if it is the only provider available, the run stops
+and asks you to name it.</p>
 <p><code>unsloth</code> is left out as well, for a different reason: its reports come from
 whichever local model Unsloth Studio has loaded, often a small one, so a
 hosted provider that failed is not quietly replaced by it.

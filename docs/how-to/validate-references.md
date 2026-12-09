@@ -311,7 +311,7 @@ the entry is served as it is.
 from deep_research_client import DeepResearchClient, ReferenceValidator
 
 client = DeepResearchClient()
-result = client.research("Statins and myopathy risk")
+result = client.research("Statins and myopathy risk", provider="openai")
 
 validator = ReferenceValidator(cache_dir="references_cache", email="you@example.org")
 report = validator.validate_result(result)

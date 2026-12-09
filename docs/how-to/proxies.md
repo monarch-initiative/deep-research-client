@@ -79,7 +79,7 @@ cborg_config = {
 }
 
 client = DeepResearchClient(provider_configs=cborg_config)
-result = client.research("Latest AI developments")
+result = client.research("Latest AI developments", provider="openai")
 ```
 
 ## Options Reference

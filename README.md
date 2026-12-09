@@ -27,7 +27,7 @@ A simple Python wrapper for multiple deep research tools including OpenAI Deep R
 pip install deep-research-client
 
 # Or use uvx to run directly without installation
-uvx deep-research-client research "What is CRISPR?"
+uvx deep-research-client research "What is CRISPR?" --provider perplexity
 
 # Or add to a uv project
 uv add deep-research-client
@@ -126,18 +126,20 @@ Note: the Asta provider is retrieval-only and does not consume prompts verbatim.
 
 ### Command Line Usage
 
+> **Default provider:** When `--provider` is omitted, `deep-research-client` defaults to `claude_code` only inside an active Claude Code session (local or cloud). Outside a Claude Code session — or if `claude_code` is unavailable — pass `--provider <name>` explicitly.
+
 ```bash
 # Basic research query
-deep-research-client research "What is CRISPR gene editing?"
+deep-research-client research "What is CRISPR gene editing?" --provider perplexity
 
 # Run without installation using uvx
-uvx deep-research-client research "What is CRISPR gene editing?"
+uvx deep-research-client research "What is CRISPR gene editing?" --provider perplexity
 
 # Use specific provider and model
 deep-research-client research "Explain quantum computing" --provider perplexity --model sonar-pro
 
 # Save to file (citations included by default)
-deep-research-client research "Machine learning trends 2024" --output report.md
+deep-research-client research "Machine learning trends 2024" --provider openai --output report.md
 
 # Retrieve an existing Edison trajectory by ID
 deep-research-client edison-trajectory 784d73d5-da42-402e-9701-6c5b44beab14 --output edison-report.md
@@ -149,13 +151,13 @@ deep-research-client toxindex-conversation 6c906ccf-a1e9-4dc7-820f-5d4626155e9f 
 deep-research-client transcript-stats run_artifacts/provenance/
 
 # Save citations to separate file
-deep-research-client research "AI trends 2024" --output report.md --separate-citations
+deep-research-client research "AI trends 2024" --provider openai --output report.md --separate-citations
 
 # Use simple template with variables (f-string style)
-deep-research-client research --template gene_research.md --var "gene=TP53" --var "organism=human"
+deep-research-client research --provider openai --template gene_research.md --var "gene=TP53" --var "organism=human"
 
 # Load the query text directly from a Markdown/text file
-deep-research-client research --input-file prompts/topic.md
+deep-research-client research --provider openai --input-file prompts/topic.md
 
 # Allow a long-running provider more time. What the timeout limits differs per
 # provider (Perplexity: gap between streamed chunks; Edison: the whole task);
@@ -164,7 +166,7 @@ deep-research-client research "Statin myopathy mechanisms" --provider perplexity
   --model sonar-deep-research --timeout 1200
 
 # Use advanced Jinja2 template with conditionals
-deep-research-client research --template gene_advanced.md.j2 \
+deep-research-client research --provider openai --template gene_advanced.md.j2 \
   --var "gene=BRCA1" \
   --var "organism=human" \
   --var "detail_level=high"
@@ -188,11 +190,11 @@ deep-research-client list-cache   # Show cached files
 deep-research-client clear-cache  # Remove all cache
 
 # Cited identifiers and quotes are checked by default (--no-validate-references to skip)
-deep-research-client research "Statins and myopathy" --output report.md
+deep-research-client research "Statins and myopathy" --provider openai --output report.md
 deep-research-client validate-references report.md --fail-on-unresolved
 
 # Ask for ontology terms from your chosen ontologies, and check them (needs the `terms` extra)
-deep-research-client research "Marfan syndrome surveillance" --output report.md --ontology-config ontologies.yaml
+deep-research-client research "Marfan syndrome surveillance" --provider openai --output report.md --ontology-config ontologies.yaml
 deep-research-client validate-terms report.md --ontology-config ontologies.yaml --fail-on-unresolved
 ```
 
@@ -207,7 +209,7 @@ Resolving is not the same as being relevant, so each resolved record is also wei
 ```python
 from deep_research_client import DeepResearchClient, ReferenceValidator
 
-result = DeepResearchClient().research("Statins and myopathy risk")
+result = DeepResearchClient().research("Statins and myopathy risk", provider="openai")
 report = ReferenceValidator(email="you@example.org").validate_result(result)
 
 print(report.confabulation_rate)          # fraction of citations that do not resolve
@@ -228,7 +230,7 @@ With the `terms` extra installed, every CURIE in a report is resolved through OA
 ```python
 from deep_research_client import DeepResearchClient, TermValidator
 
-result = DeepResearchClient().research("Marfan syndrome surveillance")
+result = DeepResearchClient().research("Marfan syndrome surveillance", provider="openai")
 report = TermValidator().validate_result(result)
 
 print(report.confabulation_rate)     # fraction of CURIEs that do not resolve
@@ -639,10 +641,10 @@ CBORG provides an OpenAI-compatible proxy for institutional access with cost man
 export CBORG_API_KEY="your-cborg-key"
 
 # Use CBORG proxy with convenient shortcut
-deep-research-client research "Quantum computing advances" --use-cborg
+deep-research-client research "Quantum computing advances" --provider openai --use-cborg
 
 # Run without installation using uvx
-uvx deep-research-client research "AI ethics" --use-cborg
+uvx deep-research-client research "AI ethics" --provider openai --use-cborg
 ```
 
 The `--use-cborg` flag automatically:
@@ -656,22 +658,22 @@ Use any OpenAI-compatible service with `--base-url`:
 
 ```bash
 # Azure OpenAI
-deep-research-client research "AI trends" \
+deep-research-client research "AI trends" --provider openai \
   --base-url https://your-resource.openai.azure.com \
   --api-key-env AZURE_OPENAI_KEY
 
 # LiteLLM proxy (local or hosted)
-deep-research-client research "ML developments" \
+deep-research-client research "ML developments" --provider openai \
   --base-url http://localhost:4000 \
   --api-key-env LITELLM_API_KEY
 
 # OpenRouter
-deep-research-client research "Technology review" \
+deep-research-client research "Technology review" --provider openai \
   --base-url https://openrouter.ai/api/v1 \
   --api-key-env OPENROUTER_API_KEY
 
 # Custom proxy with default OPENAI_API_KEY
-deep-research-client research "Research query" \
+deep-research-client research "Research query" --provider openai \
   --base-url https://api.example.com
 ```
 
@@ -700,7 +702,7 @@ cborg_config = {
 }
 
 client = DeepResearchClient(provider_configs=cborg_config)
-result = client.research("Latest AI developments")
+result = client.research("Latest AI developments", provider="openai")
 
 # Custom endpoint (e.g., Azure OpenAI)
 azure_config = {
@@ -713,7 +715,7 @@ azure_config = {
 }
 
 client = DeepResearchClient(provider_configs=azure_config)
-result = client.research("AI ethics research")
+result = client.research("AI ethics research", provider="openai")
 ```
 
 ### Common Proxy Use Cases
@@ -725,7 +727,7 @@ export OPENAI_API_KEY="sk-personal-key"
 
 # Use CBORG for institutional billing
 export CBORG_API_KEY="cborg-institutional-key"
-deep-research-client research "Scientific topic" --use-cborg
+deep-research-client research "Scientific topic" --provider openai --use-cborg
 ```
 
 **LiteLLM Multi-Provider Gateway**

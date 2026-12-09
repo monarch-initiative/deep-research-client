@@ -30,6 +30,14 @@ from deep_research_client.providers.toxindex import (
     KilnSearchResponse,
     SageMessages,
     ToxIndexProvider,
+    _crawler_lookup_sql,
+    _crawler_row_to_metadata,
+    _openweb_lookup_sql,
+    _parse_ndjson,
+    _sccs_lookup_sql,
+    _sccs_row_to_metadata,
+    _works_lookup_sql,
+    _works_row_to_metadata,
     kiln_search_result,
     prepare_search_query,
     sage_result,
@@ -239,6 +247,103 @@ def test_kiln_search_result_formats_crawler_source_urls():
     assert result.citations == [
         "index.html (www.atsdr.cdc.gov, 2023) — https://www.atsdr.cdc.gov/csem/lead/index.html"
     ]
+
+
+def test_kiln_search_result_matches_uppercase_sha256():
+    """Uppercase hex SHA-256 on KilnDocument still resolves against lowercase metadata keys."""
+    sha_lower = "a" * 64
+    doc = KilnDocument(
+        brick="lit-openweb",
+        id="aaaaaaaa",
+        name="a.pdf",
+        sha256=sha_lower.upper(),
+        passages=[KilnPassage(at=0, text="Passage text")],
+    )
+    assert doc.sha256 == sha_lower
+
+    meta = KilnPublicationMetadata(title="Resolved Paper", doi="10.1000/test")
+    result = kiln_search_result(
+        KilnSearchResponse(documents=[doc]),
+        query="test",
+        search_query="test",
+        metadata_by_sha256={sha_lower.upper(): meta},
+    )
+
+    assert "## 1. Resolved Paper" in result.markdown
+    assert "`DOI:10.1000/test`" in result.markdown
+
+
+def test_sql_builders_accept_valid_ids_and_reject_unsafe_values():
+    valid_sha = "b" * 64
+    injected = "' OR 1=1 --"
+
+    openweb_sql = _openweb_lookup_sql([valid_sha.upper(), injected])
+    assert openweb_sql is not None
+    assert f"'{valid_sha}'" in openweb_sql
+    assert injected not in openweb_sql
+    assert _openweb_lookup_sql([injected]) is None
+
+    works_sql = _works_lookup_sql(["W2443146661", injected], ["PMC10293331", "PMC;DROP"])
+    assert works_sql is not None
+    assert "openalex IN ('W2443146661')" in works_sql
+    assert "pmcid IN ('PMC10293331')" in works_sql
+    assert "DROP" not in works_sql
+    assert _works_lookup_sql([injected], [injected]) is None
+
+    sccs_sql = _sccs_lookup_sql([valid_sha, injected])
+    assert sccs_sql is not None
+    assert f"'{valid_sha}'" in sccs_sql
+    assert injected not in sccs_sql
+
+    crawler_sql = _crawler_lookup_sql({
+        "crawler-epa-drinking-water": [valid_sha, injected],
+        "crawler-bad;DROP": [valid_sha],
+        "not-a-crawler": [valid_sha],
+    })
+    assert crawler_sql is not None
+    assert "FROM crawler_epa_drinking_water__documents" in crawler_sql
+    assert "DROP" not in crawler_sql
+    assert "not_a_crawler" not in crawler_sql
+    assert _crawler_lookup_sql({"not-a-crawler": [valid_sha]}) is None
+
+
+def test_row_mappers_and_ndjson_handle_malformed_and_non_string_fields():
+    rows = _parse_ndjson('{"a": 1}\nnot-json\n{"a": 2}\n')
+    assert rows == [{"a": 1}, {"a": 2}]
+
+    works_meta = _works_row_to_metadata({
+        "title": "Paper",
+        "pmid": "",
+        "publication_year": "2016a",
+        "doi": "10.1000/xyz",
+        "is_retracted": "false",
+    })
+    assert works_meta is not None
+    assert works_meta.pmid is None
+    assert works_meta.publication_year is None
+    assert works_meta.is_retracted is None
+    assert works_meta.doi == "10.1000/xyz"
+
+    sccs_mapped = _sccs_row_to_metadata({
+        "document_sha256": "C" * 64,
+        "title": "SCCS Opinion",
+        "publication_date": 2021,
+        "opinion_url": "https://ec.europa.eu/opinion.pdf",
+    })
+    assert sccs_mapped is not None
+    assert sccs_mapped[0] == "c" * 64
+    assert sccs_mapped[1].publication_year == 2021
+
+    crawler_mapped = _crawler_row_to_metadata({
+        "document_sha256": "D" * 64,
+        "url": "https://www.epa.gov/doc.pdf",
+        "source_domain": "www.epa.gov",
+        "source_timestamp": 2024,
+    })
+    assert crawler_mapped is not None
+    assert crawler_mapped[0] == "d" * 64
+    assert crawler_mapped[1].publication_year == 2024
+    assert _crawler_row_to_metadata({"document_sha256": "d" * 64, "url": None}) is None
 
 
 def test_kiln_search_result_marks_empty_matches_unsuccessful():

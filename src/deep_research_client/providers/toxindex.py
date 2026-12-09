@@ -21,6 +21,7 @@ What is wired up here:
   :class:`NotImplementedError`.
 """
 
+import asyncio
 from collections import Counter
 from datetime import datetime
 import json
@@ -30,7 +31,7 @@ from typing import Any, Literal, Optional
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from . import ResearchProvider
 from ..exceptions import (
@@ -168,7 +169,7 @@ class KilnPassage(BaseModel):
 
 
 class KilnDocument(BaseModel):
-    """One matched document returned by ``GET /kiln/search``."""
+    """One matched document returned by ``POST /tools/document_search``."""
 
     brick: str
     id: str
@@ -177,6 +178,12 @@ class KilnDocument(BaseModel):
     bytes: Optional[int] = None
     sha256: str = ""
     passages: list[KilnPassage] = Field(default_factory=list)
+
+    @field_validator("sha256", mode="before")
+    @classmethod
+    def _normalize_sha256(cls, value: Any) -> str:
+        """Normalize SHA-256 hex digests to lowercase so lookups never miss on case."""
+        return value.lower() if isinstance(value, str) else ""
 
 
 class KilnIndexStatus(BaseModel):
@@ -242,7 +249,11 @@ class KilnPublicationMetadata(BaseModel):
         return ids
 
     def resolvable_url(self) -> Optional[str]:
-        """Return a direct resolvable URL for this publication when available."""
+        """Return a direct resolvable URL for this publication when available.
+
+        Prefers DOI over PMID (the opposite of :meth:`canonical_id`) so the
+        clickable link lands on the publisher's version of record.
+        """
         if self.doi:
             return f"https://doi.org/{self.doi}"
         if self.pmid:
@@ -599,8 +610,11 @@ def prepare_search_query(
     return _truncate_at_word_boundary(combined, char_limit)
 
 
+# Security invariant: every value interpolated into SQL for POST /tools/kiln_query
+# MUST be validated against one of these strict allowlist patterns first.
 _HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _PMCID_FROM_NAME_RE = re.compile(r"^(PMC\d+)\b", re.IGNORECASE)
+_PMCID_EXACT_RE = re.compile(r"^PMC\d+$")
 _OPENALEX_ID_RE = re.compile(r"^W\d+$")
 _CRAWLER_BRICK_RE = re.compile(r"^crawler-[a-z0-9-]+$")
 
@@ -619,6 +633,9 @@ def _extract_pmcid_from_name(name: str) -> Optional[str]:
 def _parse_ndjson(text: str) -> list[dict[str, Any]]:
     """Parse newline-delimited JSON rows returned by ``POST /tools/kiln_query``.
 
+    Malformed lines are skipped with a warning so one bad row cannot discard
+    the rest of a best-effort metadata batch.
+
     >>> _parse_ndjson('{"a": 1}\\n{"a": 2}\\n')
     [{'a': 1}, {'a': 2}]
     """
@@ -627,10 +644,158 @@ def _parse_ndjson(text: str) -> list[dict[str, Any]]:
         stripped = line.strip()
         if not stripped:
             continue
-        parsed = json.loads(stripped)
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            logger.warning("Skipping malformed NDJSON line from kiln_query: %s", exc)
+            continue
         if isinstance(parsed, dict):
             rows.append(parsed)
     return rows
+
+
+def _extract_year(value: Any) -> Optional[int]:
+    """Extract a 4-digit year from a string or int timestamp/date column.
+
+    >>> _extract_year("2024-05-01T00:00:00Z")
+    2024
+    >>> _extract_year(2023)
+    2023
+    >>> _extract_year("not-a-date")
+    """
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if 1000 <= value <= 9999 else None
+    if isinstance(value, str) and len(value) >= 4 and value[:4].isdigit():
+        if len(value) == 4 or value[4] in ("-", "/", "T", " "):
+            return int(value[:4])
+    return None
+
+
+def _openweb_lookup_sql(shas: list[str]) -> Optional[str]:
+    """Build SQL to resolve ``lit-openweb`` SHA-256 digests to OpenAlex IDs."""
+    valid = [sha.lower() for sha in shas if _HEX_SHA256_RE.match(sha.lower())]
+    if not valid:
+        return None
+    quoted = ", ".join(f"'{sha}'" for sha in dict.fromkeys(valid))
+    return (
+        f"SELECT openalex, document_sha256 FROM lit_openweb__pdf "
+        f"WHERE document_sha256 IN ({quoted}) LIMIT {len(valid) * 2}"
+    )
+
+
+def _works_lookup_sql(openalex_ids: list[str], pmcids: list[str]) -> Optional[str]:
+    """Build SQL to resolve OpenAlex IDs and PMCIDs against ``lit_works__work``."""
+    valid_oa = list(dict.fromkeys(oa for oa in openalex_ids if _OPENALEX_ID_RE.match(oa)))
+    valid_pmc = list(
+        dict.fromkeys(pmc.upper() for pmc in pmcids if _PMCID_EXACT_RE.match(pmc.upper()))
+    )
+    where_clauses: list[str] = []
+    if valid_oa:
+        quoted_oa = ", ".join(f"'{oa}'" for oa in valid_oa)
+        where_clauses.append(f"openalex IN ({quoted_oa})")
+    if valid_pmc:
+        quoted_pmc = ", ".join(f"'{pmc}'" for pmc in valid_pmc)
+        where_clauses.append(f"pmcid IN ({quoted_pmc})")
+    if not where_clauses:
+        return None
+    limit = max(20, (len(valid_oa) + len(valid_pmc)) * 2)
+    return (
+        "SELECT openalex, doi, pmid, pmcid, title, first_author, "
+        "publication_year, venue_name, oa_url, is_retracted "
+        f"FROM lit_works__work WHERE {' OR '.join(where_clauses)} LIMIT {limit}"
+    )
+
+
+def _sccs_lookup_sql(shas: list[str]) -> Optional[str]:
+    """Build SQL to resolve ``sccs-opinions`` SHA-256 digests to opinion metadata."""
+    valid = list(dict.fromkeys(sha.lower() for sha in shas if _HEX_SHA256_RE.match(sha.lower())))
+    if not valid:
+        return None
+    quoted = ", ".join(f"'{sha}'" for sha in valid)
+    return (
+        "SELECT document_sha256, title, opinion_url, sccs_reference, "
+        "publication_date, committee FROM sccs_opinions__opinions "
+        f"WHERE document_sha256 IN ({quoted}) LIMIT {len(valid) * 2}"
+    )
+
+
+def _crawler_lookup_sql(shas_by_brick: dict[str, list[str]]) -> Optional[str]:
+    """Build a batched ``UNION ALL`` SQL query to resolve ``crawler-*`` source URLs."""
+    selects: list[str] = []
+    total = 0
+    for brick, shas in shas_by_brick.items():
+        if not _CRAWLER_BRICK_RE.match(brick):
+            continue
+        valid = list(dict.fromkeys(sha.lower() for sha in shas if _HEX_SHA256_RE.match(sha.lower())))
+        if not valid:
+            continue
+        table = f"{brick.replace('-', '_')}__documents"
+        quoted = ", ".join(f"'{sha}'" for sha in valid)
+        selects.append(
+            f"SELECT document_sha256, url, source_domain, source_timestamp "
+            f"FROM {table} WHERE document_sha256 IN ({quoted})"
+        )
+        total += len(valid)
+    if not selects:
+        return None
+    return " UNION ALL ".join(selects) + f" LIMIT {max(20, total * 2)}"
+
+
+def _works_row_to_metadata(row: dict[str, Any]) -> Optional[KilnPublicationMetadata]:
+    """Convert one ``lit_works__work`` row into :class:`KilnPublicationMetadata`."""
+    try:
+        return KilnPublicationMetadata(
+            title=row.get("title") or None,
+            first_author=row.get("first_author") or None,
+            publication_year=_extract_year(row.get("publication_year")),
+            venue_name=row.get("venue_name") or None,
+            doi=row.get("doi") or None,
+            pmid=row.get("pmid") if isinstance(row.get("pmid"), int) else None,
+            pmcid=row.get("pmcid") or None,
+            openalex=row.get("openalex") or None,
+            url=row.get("oa_url") or None,
+            is_retracted=row.get("is_retracted") if isinstance(row.get("is_retracted"), bool) else None,
+        )
+    except ValidationError as exc:
+        logger.warning("Skipping invalid lit_works__work metadata row: %s", exc)
+        return None
+
+
+def _sccs_row_to_metadata(row: dict[str, Any]) -> Optional[tuple[str, KilnPublicationMetadata]]:
+    """Convert one ``sccs_opinions__opinions`` row into ``(sha256, metadata)``."""
+    raw_sha = row.get("document_sha256")
+    if not isinstance(raw_sha, str) or not raw_sha:
+        return None
+    try:
+        meta = KilnPublicationMetadata(
+            title=row.get("title") or None,
+            first_author=row.get("committee") or "SCCS",
+            publication_year=_extract_year(row.get("publication_date")),
+            venue_name=row.get("sccs_reference") or None,
+            url=row.get("opinion_url") or None,
+        )
+    except ValidationError as exc:
+        logger.warning("Skipping invalid sccs_opinions metadata row: %s", exc)
+        return None
+    return raw_sha.lower(), meta
+
+
+def _crawler_row_to_metadata(row: dict[str, Any]) -> Optional[tuple[str, KilnPublicationMetadata]]:
+    """Convert one ``crawler_*__documents`` row into ``(sha256, metadata)``."""
+    raw_sha = row.get("document_sha256")
+    raw_url = row.get("url")
+    if not isinstance(raw_sha, str) or not raw_sha or not isinstance(raw_url, str) or not raw_url:
+        return None
+    try:
+        meta = KilnPublicationMetadata(
+            venue_name=row.get("source_domain") or None,
+            publication_year=_extract_year(row.get("source_timestamp")),
+            url=raw_url,
+        )
+    except ValidationError as exc:
+        logger.warning("Skipping invalid crawler metadata row: %s", exc)
+        return None
+    return raw_sha.lower(), meta
 
 
 def _kiln_document_url(base_url: str, brick: str, document_id: str) -> str:
@@ -668,8 +833,7 @@ def _format_kiln_citation(
         resolved_url = metadata.resolvable_url()
         if resolved_url and resolved_url not in id_parts:
             id_parts.append(resolved_url)
-        if id_parts:
-            parts.append(" | ".join(id_parts))
+        parts.append(" | ".join(id_parts))
         return " ".join(parts)
 
     if metadata and metadata.url:
@@ -704,12 +868,15 @@ def _deduplicate_kiln_documents(
     deduped: list[tuple[KilnDocument, Optional[KilnPublicationMetadata], list[str], list[KilnPassage]]] = []
     index_by_key: dict[str, int] = {}
 
+    normalized_meta = {k.lower(): v for k, v in metadata_by_sha256.items()}
+
     for doc in documents:
-        meta = metadata_by_sha256.get(doc.sha256)
+        sha_key = doc.sha256.lower()
+        meta = normalized_meta.get(sha_key)
         canonical = meta.canonical_id() if meta else None
         if not canonical:
             pmcid = _extract_pmcid_from_name(doc.name)
-            canonical = f"PMCID:{pmcid}" if pmcid else (doc.sha256 or f"{doc.brick}/{doc.id}")
+            canonical = f"PMCID:{pmcid}" if pmcid else (sha_key or f"{doc.brick}/{doc.id}")
 
         if canonical in index_by_key:
             existing_idx = index_by_key[canonical]
@@ -942,7 +1109,7 @@ class ToxIndexProvider(ResearchProvider):
             raise ProviderNotConfiguredError(self.name, self.unavailable_reason())
 
         search_query = prepare_search_query(query, self.params.query_char_limit)
-        if search_query != query.strip():
+        if search_query != _WHITESPACE_RE.sub(" ", query).strip():
             logger.debug(
                 "ToxIndex query condensed: %d -> %d chars (%r)",
                 len(query),
@@ -958,19 +1125,22 @@ class ToxIndexProvider(ResearchProvider):
             request_body["bricks"] = self.params.bricks
 
         timeout_seconds = self.config.timeout or TOXINDEX_DEFAULT_TIMEOUT
-        try:
-            async with self._client() as client:
+        async with self._client() as client:
+            try:
                 response = await client.post("/tools/document_search", json=request_body)
-                self._raise_for_status(response)
-                payload = KilnSearchResponse.model_validate(response.json())
-                metadata_by_sha256 = await self._resolve_publication_metadata(
-                    client, payload.documents
-                )
-        except httpx.TimeoutException as exc:
-            logger.error("ToxIndex document search timed out after %ss", timeout_seconds)
-            raise ProviderTimeoutError(
-                self.name, f"no response within {timeout_seconds}s ({type(exc).__name__})"
-            ) from exc
+            except httpx.TimeoutException as exc:
+                logger.error("ToxIndex document search timed out after %ss", timeout_seconds)
+                raise ProviderTimeoutError(
+                    self.name, f"no response within {timeout_seconds}s ({type(exc).__name__})"
+                ) from exc
+
+            self._raise_for_status(response)
+            payload = KilnSearchResponse.model_validate(response.json())
+            # Best-effort enrichment: failures inside _run_kiln_query log and
+            # return empty rows rather than discarding already-retrieved hits.
+            metadata_by_sha256 = await self._resolve_publication_metadata(
+                client, payload.documents
+            )
 
         logger.info(
             "ToxIndex document search returned %d hit(s) (%d resolved) for query %r",
@@ -991,8 +1161,17 @@ class ToxIndexProvider(ResearchProvider):
     async def _run_kiln_query(
         self, client: httpx.AsyncClient, sql: str
     ) -> list[dict[str, Any]]:
-        """Execute a read-only SQL query via ``POST /tools/kiln_query``."""
-        response = await client.post("/tools/kiln_query", json={"sql": sql})
+        """Execute a best-effort read-only SQL query via ``POST /tools/kiln_query``.
+
+        This is the single error boundary for optional metadata enrichment:
+        transport errors, timeouts, and non-2xx statuses are logged and yield
+        no rows rather than discarding the primary search result.
+        """
+        try:
+            response = await client.post("/tools/kiln_query", json={"sql": sql})
+        except httpx.HTTPError as exc:
+            logger.warning("ToxIndex kiln_query metadata lookup failed (%s): %s", type(exc).__name__, exc)
+            return []
         if not response.is_success:
             logger.warning(
                 "ToxIndex kiln_query metadata lookup returned %d: %s",
@@ -1002,23 +1181,90 @@ class ToxIndexProvider(ResearchProvider):
             return []
         return _parse_ndjson(response.text)
 
+    async def _resolve_literature_metadata(
+        self,
+        client: httpx.AsyncClient,
+        openweb_shas: list[str],
+        sha256_by_pmcid: dict[str, list[str]],
+    ) -> dict[str, KilnPublicationMetadata]:
+        """Resolve ``lit-openweb`` and PMC hits against ``lit_works__work``."""
+        resolved: dict[str, KilnPublicationMetadata] = {}
+        sha256_by_openalex: dict[str, list[str]] = {}
+
+        openweb_sql = _openweb_lookup_sql(openweb_shas)
+        if openweb_sql:
+            for row in await self._run_kiln_query(client, openweb_sql):
+                oa = row.get("openalex")
+                row_sha = row.get("document_sha256")
+                if isinstance(oa, str) and _OPENALEX_ID_RE.match(oa) and isinstance(row_sha, str):
+                    sha256_by_openalex.setdefault(oa, []).append(row_sha.lower())
+
+        works_sql = _works_lookup_sql(list(sha256_by_openalex), list(sha256_by_pmcid))
+        if works_sql:
+            for row in await self._run_kiln_query(client, works_sql):
+                meta = _works_row_to_metadata(row)
+                if meta is None:
+                    continue
+                if meta.openalex and meta.openalex in sha256_by_openalex:
+                    for sha in sha256_by_openalex[meta.openalex]:
+                        resolved[sha] = meta
+                if meta.pmcid and meta.pmcid.upper() in sha256_by_pmcid:
+                    for sha in sha256_by_pmcid[meta.pmcid.upper()]:
+                        resolved[sha] = meta
+
+        # Fill basic PMCID metadata for any PMC hits absent from lit_works__work.
+        for pmcid, shas in sha256_by_pmcid.items():
+            for sha in shas:
+                if sha not in resolved:
+                    resolved[sha] = KilnPublicationMetadata(pmcid=pmcid)
+
+        return resolved
+
+    async def _resolve_sccs_metadata(
+        self, client: httpx.AsyncClient, sccs_shas: list[str]
+    ) -> dict[str, KilnPublicationMetadata]:
+        """Resolve ``sccs-opinions`` hits against ``sccs_opinions__opinions``."""
+        sql = _sccs_lookup_sql(sccs_shas)
+        if not sql:
+            return {}
+        resolved: dict[str, KilnPublicationMetadata] = {}
+        for row in await self._run_kiln_query(client, sql):
+            mapped = _sccs_row_to_metadata(row)
+            if mapped is not None:
+                row_sha, meta = mapped
+                resolved[row_sha] = meta
+        return resolved
+
+    async def _resolve_crawler_metadata(
+        self, client: httpx.AsyncClient, crawler_shas_by_brick: dict[str, list[str]]
+    ) -> dict[str, KilnPublicationMetadata]:
+        """Resolve ``crawler-*`` hits to their original agency URLs."""
+        sql = _crawler_lookup_sql(crawler_shas_by_brick)
+        if not sql:
+            return {}
+        resolved: dict[str, KilnPublicationMetadata] = {}
+        for row in await self._run_kiln_query(client, sql):
+            mapped = _crawler_row_to_metadata(row)
+            if mapped is not None:
+                row_sha, meta = mapped
+                resolved.setdefault(row_sha, meta)
+        return resolved
+
     async def _resolve_publication_metadata(
         self,
         client: httpx.AsyncClient,
         documents: list[KilnDocument],
     ) -> dict[str, KilnPublicationMetadata]:
-        """Resolve publication IDs (PMID, PMCID, DOI, OpenAlex) and titles for Kiln hits.
+        """Resolve publication IDs (PMID, PMCID, DOI, OpenAlex) and agency URLs.
 
-        Runs batched lookups against ``lit_openweb__pdf``, ``lit_works__work``,
-        and ``sccs_opinions__opinions`` using validated SHA-256 and publication
-        identifiers. Documents from bricks without a known metadata table are
-        left unmapped and fall back cleanly to their Kiln provenance.
+        Runs independent metadata lookups concurrently via ``asyncio.gather``:
+        ``lit-openweb``/PMC (via ``lit_works__work``), ``sccs-opinions``, and
+        ``crawler-*`` bricks. Documents from bricks without a known metadata
+        table are left unmapped and fall back cleanly to their Kiln provenance.
         """
         if not documents:
             return {}
 
-        metadata_by_sha256: dict[str, KilnPublicationMetadata] = {}
-        sha256_by_openalex: dict[str, list[str]] = {}
         sha256_by_pmcid: dict[str, list[str]] = {}
         openweb_shas: list[str] = []
         sccs_shas: list[str] = []
@@ -1040,117 +1286,13 @@ class ToxIndexProvider(ResearchProvider):
                 if sha not in brick_shas:
                     brick_shas.append(sha)
 
-        if openweb_shas:
-            quoted_shas = ", ".join(f"'{sha}'" for sha in openweb_shas)
-            rows = await self._run_kiln_query(
-                client,
-                f"SELECT openalex, document_sha256 FROM lit_openweb__pdf "
-                f"WHERE document_sha256 IN ({quoted_shas}) LIMIT {len(openweb_shas) * 2}",
-            )
-            for row in rows:
-                oa = row.get("openalex")
-                sha = row.get("document_sha256")
-                if isinstance(oa, str) and _OPENALEX_ID_RE.match(oa) and isinstance(sha, str):
-                    sha256_by_openalex.setdefault(oa, []).append(sha.lower())
-
-        where_clauses: list[str] = []
-        if sha256_by_openalex:
-            quoted_oa = ", ".join(f"'{oa}'" for oa in sha256_by_openalex)
-            where_clauses.append(f"openalex IN ({quoted_oa})")
-        if sha256_by_pmcid:
-            quoted_pmc = ", ".join(f"'{pmc}'" for pmc in sha256_by_pmcid)
-            where_clauses.append(f"pmcid IN ({quoted_pmc})")
-
-        if where_clauses:
-            limit = max(20, (len(sha256_by_openalex) + len(sha256_by_pmcid)) * 2)
-            rows = await self._run_kiln_query(
-                client,
-                "SELECT openalex, doi, pmid, pmcid, title, first_author, "
-                "publication_year, venue_name, oa_url, is_retracted "
-                f"FROM lit_works__work WHERE {' OR '.join(where_clauses)} LIMIT {limit}",
-            )
-            for row in rows:
-                meta = KilnPublicationMetadata(
-                    title=row.get("title"),
-                    first_author=row.get("first_author"),
-                    publication_year=row.get("publication_year"),
-                    venue_name=row.get("venue_name"),
-                    doi=row.get("doi"),
-                    pmid=row.get("pmid"),
-                    pmcid=row.get("pmcid"),
-                    openalex=row.get("openalex"),
-                    url=row.get("oa_url"),
-                    is_retracted=row.get("is_retracted"),
-                )
-                if meta.openalex and meta.openalex in sha256_by_openalex:
-                    for sha in sha256_by_openalex[meta.openalex]:
-                        metadata_by_sha256[sha] = meta
-                if meta.pmcid and meta.pmcid.upper() in sha256_by_pmcid:
-                    for sha in sha256_by_pmcid[meta.pmcid.upper()]:
-                        metadata_by_sha256[sha] = meta
-
-        # Fill basic PMCID metadata for any PMC hits that were absent from lit_works__work.
-        for pmcid, shas in sha256_by_pmcid.items():
-            for sha in shas:
-                if sha not in metadata_by_sha256:
-                    metadata_by_sha256[sha] = KilnPublicationMetadata(pmcid=pmcid)
-
-        if sccs_shas:
-            quoted_sccs = ", ".join(f"'{sha}'" for sha in sccs_shas)
-            rows = await self._run_kiln_query(
-                client,
-                "SELECT document_sha256, title, opinion_url, sccs_reference, "
-                "publication_date, committee FROM sccs_opinions__opinions "
-                f"WHERE document_sha256 IN ({quoted_sccs}) LIMIT {len(sccs_shas) * 2}",
-            )
-            for row in rows:
-                sha = row.get("document_sha256")
-                if not isinstance(sha, str):
-                    continue
-                pub_date = row.get("publication_date") or ""
-                year = int(pub_date[:4]) if len(pub_date) >= 4 and pub_date[:4].isdigit() else None
-                metadata_by_sha256[sha.lower()] = KilnPublicationMetadata(
-                    title=row.get("title"),
-                    first_author=row.get("committee") or "SCCS",
-                    publication_year=year,
-                    venue_name=row.get("sccs_reference"),
-                    url=row.get("opinion_url"),
-                )
-
-        if crawler_shas_by_brick:
-            selects: list[str] = []
-            total_crawler_shas = 0
-            for brick, shas in crawler_shas_by_brick.items():
-                unresolved = [sha for sha in shas if sha not in metadata_by_sha256]
-                if not unresolved:
-                    continue
-                table = f"{brick.replace('-', '_')}__documents"
-                quoted = ", ".join(f"'{sha}'" for sha in unresolved)
-                selects.append(
-                    f"SELECT document_sha256, url, source_domain, source_timestamp "
-                    f"FROM {table} WHERE document_sha256 IN ({quoted})"
-                )
-                total_crawler_shas += len(unresolved)
-            if selects:
-                sql = " UNION ALL ".join(selects) + f" LIMIT {max(20, total_crawler_shas * 2)}"
-                rows = await self._run_kiln_query(client, sql)
-                for row in rows:
-                    sha = row.get("document_sha256")
-                    url = row.get("url")
-                    if not isinstance(sha, str) or not isinstance(url, str) or not url:
-                        continue
-                    sha_norm = sha.lower()
-                    if sha_norm in metadata_by_sha256:
-                        continue
-                    ts = row.get("source_timestamp") or ""
-                    year = int(ts[:4]) if len(ts) >= 4 and ts[:4].isdigit() else None
-                    metadata_by_sha256[sha_norm] = KilnPublicationMetadata(
-                        venue_name=row.get("source_domain"),
-                        publication_year=year,
-                        url=url,
-                    )
-
-        return metadata_by_sha256
+        lit_meta, sccs_meta, crawler_meta = await asyncio.gather(
+            self._resolve_literature_metadata(client, openweb_shas, sha256_by_pmcid),
+            self._resolve_sccs_metadata(client, sccs_shas),
+            self._resolve_crawler_metadata(client, crawler_shas_by_brick),
+        )
+        # Literature metadata wins on SHA-256 overlap, followed by SCCS, then crawler.
+        return {**crawler_meta, **sccs_meta, **lit_meta}
 
     def _client(self) -> httpx.AsyncClient:
         """Build an HTTP client authenticated with the configured key.

@@ -863,12 +863,16 @@ def test_unnamed_run_refuses_inside_claude_code_session_when_claude_code_is_unav
 
 
 def test_costly_provider_named_in_fallback_list_with_no_primary_still_runs(monkeypatch):
-    """Explicitly naming a provider via fallback= reaches it even with no primary."""
+    """Explicitly naming a provider via fallback= starts from that list inside or outside a session."""
     for key in ("CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
         monkeypatch.delenv(key, raising=False)
-    client = _client()
+    client = _client(("claude_code", _params()))
     client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
 
+    assert client.research("q", fallback=[PRIMARY]).provider == PRIMARY
+
+    # Even inside a Claude Code session, an explicit fallback list starts from what was named.
+    monkeypatch.setenv("CLAUDECODE", "1")
     assert client.research("q", fallback=[PRIMARY]).provider == PRIMARY
 
 
@@ -885,7 +889,11 @@ def test_cli_provider_hint_returns_claude_code_only_in_session(bare_machine, mon
 
     # Inside a Claude Code session with claude on PATH -> resolves to claude_code.
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/claude" if name == "claude" else None)
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *args, **kwargs: "/usr/bin/claude" if name == "claude" else None,
+    )
     assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) == "claude_code"
 
     # Inside a Claude Code session with claude_code disabled -> None.

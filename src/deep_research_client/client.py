@@ -652,6 +652,7 @@ class DeepResearchClient:
             # unavailable: each one then reports why it could not be used,
             # rather than vanishing from the trail without explanation.
             extra = list(fallback)
+            # An empty list [] deliberately behaves like no fallback.
             explicit_fallback = bool(extra)
 
         # Names are checked before any provider is called. A typo found
@@ -668,16 +669,18 @@ class DeepResearchClient:
 
         if provider:
             ordered = [provider]
+        elif explicit_fallback:
+            # An explicit fallback list with no primary always starts from that
+            # list rather than changing its starting provider inside vs outside
+            # a Claude Code session.
+            ordered = []
         else:
             # Implicit default is claude_code only inside an active Claude Code
             # session (local or cloud) when claude_code is available (issue #139).
-            # Outside that context, callers must name a provider explicitly
-            # unless they already passed an explicit fallback list.
+            # Outside that context, callers must name a provider explicitly.
             default_provider = self.get_default_provider()
             if default_provider is not None:
                 ordered = [default_provider]
-            elif explicit_fallback:
-                ordered = []
             else:
                 available = [c.name for c in self.registry.get_available_providers()]
                 if available:

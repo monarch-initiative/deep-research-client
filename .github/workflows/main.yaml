@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14"]
       fail-fast: false
 
     steps:
@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14"]
       fail-fast: false
     steps:
       - name: Check out repository
@@ -152,6 +152,8 @@ jobs:
     name: Biomni extra (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
+      # No 3.14: Biomni's MCP support uses nest_asyncio, which fails on 3.14,
+      # so the ToolUniverse composition step cannot pass there.
       matrix:
         python-version: ["3.12", "3.13"]
       fail-fast: false

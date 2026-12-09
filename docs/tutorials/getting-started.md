@@ -10,7 +10,7 @@ This tutorial walks you through installing deep-research-client and setting up y
 
 ## Prerequisites
 
-- Python 3.10 or later
+- Python 3.12 or later
 - An API key from at least one provider (see [Providers](../reference/providers.md))
 
 ## Installation

@@ -1500,6 +1500,10 @@ both Python and native stdout diagnostics are redirected to stderr to protect
 the protocol stream. Biomni closes discovery and execution subprocesses after
 each MCP session.
 
+Biomni with ToolUniverse does not work on Python 3.14 at the time of writing:
+Biomni's MCP support relies on `nest_asyncio`, which fails there, so Biomni
+discovers no tools. Use Python 3.12 or 3.13 for that combination.
+
 This integration supplies **tools**, not TU's skill library or an additional
 research loop. TU can coexist with skills already installed in the host. Reports
 retain the host provider identity and record the selected toolset in run
@@ -1764,10 +1768,8 @@ deep-research-client research "What is the role of LRRK2 in Parkinson disease?" 
   --param request_timeout=900
 ```
 
-The `tooluniverse` extra does not install on Python 3.14 at the time of
-writing (its `onnxruntime` pin has no 3.14 wheel); use 3.12 or 3.13. The same
-recipe works with any other local OpenAI-compatible server, such as Ollama at
-`http://127.0.0.1:11434/v1`.
+The same recipe works with any other local OpenAI-compatible server, such as
+Ollama at `http://127.0.0.1:11434/v1`.
 
 For live tests against a running Studio, run `uv run pytest -m integration
 tests/test_unsloth_provider.py` with `UNSLOTH_API_KEY` set.

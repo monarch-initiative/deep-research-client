@@ -217,3 +217,83 @@ def test_perplexity_sync_preserves_denylist():
     # search_domain_filter should be pure allowlist
     assert all(not domain.startswith("-")
                for domain in params.search_domain_filter)
+
+
+@pytest.mark.parametrize(
+    ("provider", "field", "raw", "expected"),
+    [
+        ("mock", "allowed_domains", "pubmed.ncbi.nlm.nih.gov,orpha.net", ["pubmed.ncbi.nlm.nih.gov", "orpha.net"]),
+        ("mock", "allowed_domains", '["orpha.net", "example.org"]', ["orpha.net", "example.org"]),
+        ("mock", "allowed_domains", "", []),
+        ("unsloth", "blocked_domains", "reddit.com, quora.com", ["reddit.com", "quora.com"]),
+        ("claude_code", "allowed_tools", "WebSearch, WebFetch", ["WebSearch", "WebFetch"]),
+        ("claude_code", "add_dirs", "/tmp/a, /tmp/b", ["/tmp/a", "/tmp/b"]),
+        ("claude_code", "extra_args", '["--flag", "a,b"]', ["--flag", "a,b"]),
+        ("antigravity", "add_dirs", "/tmp/x,/tmp/y", ["/tmp/x", "/tmp/y"]),
+        ("antigravity", "extra_args", "--foo,--bar", ["--foo", "--bar"]),
+        ("claude_managed", "allowed_hosts", "pubmed.ncbi.nlm.nih.gov,europepmc.org", ["pubmed.ncbi.nlm.nih.gov", "europepmc.org"]),
+        ("openscientist", "artifact_include_globs", "*.png, *.csv", ["*.png", "*.csv"]),
+        ("perplexity", "search_domain_filter", "github.com, -reddit.com", ["github.com", "-reddit.com"]),
+        ("consensus", "study_types", "rct, meta-analysis", ["rct", "meta-analysis"]),
+        ("tooluniverse", "tools", "tool_a, tool_b", ["tool_a", "tool_b"]),
+        ("toxindex", "bricks", "lit-pmc, sccs-opinions", ["lit-pmc", "sccs-opinions"]),
+    ],
+)
+def test_create_provider_params_coerces_string_values_for_list_fields(
+    provider, field, raw, expected
+):
+    """CLI --param strings (comma-separated or JSON lists) validate for list fields (#136)."""
+    params = create_provider_params(provider, provider_params={field: raw})
+    assert getattr(params, field) == expected
+
+
+def test_create_provider_params_rejects_malformed_json_list():
+    with pytest.raises(ValueError, match="Invalid JSON list"):
+        create_provider_params("mock", provider_params={"allowed_domains": '["unclosed'})
+
+
+@pytest.mark.parametrize(
+    ("param_args", "expected"),
+    [
+        (
+            ["--param", "allowed_domains=pubmed.ncbi.nlm.nih.gov,orpha.net"],
+            ["pubmed.ncbi.nlm.nih.gov", "orpha.net"],
+        ),
+        (
+            ["--param", 'allowed_domains=["orpha.net"]'],
+            ["orpha.net"],
+        ),
+        (
+            [
+                "--param", "allowed_domains=pubmed.ncbi.nlm.nih.gov",
+                "--param", "allowed_domains=orpha.net",
+            ],
+            ["pubmed.ncbi.nlm.nih.gov", "orpha.net"],
+        ),
+    ],
+    ids=["comma-separated", "json-list", "repeated-flag"],
+)
+def test_cli_research_param_accepts_list_typed_fields(tmp_path, param_args, expected):
+    """End-to-end CLI --param sets allowed_domains via CSV, JSON, or repeated flags (#136)."""
+    from typer.testing import CliRunner
+    import yaml
+
+    from deep_research_client.cli import app
+
+    output = tmp_path / "report.md"
+    result = CliRunner().invoke(
+        app,
+        [
+            "research",
+            "test",
+            "--provider", "mock",
+            "--no-cache",
+            "--no-validate-references",
+            "--output", str(output),
+            *param_args,
+        ],
+        env={"ENABLE_MOCK_PROVIDER": "true"},
+    )
+    assert result.exit_code == 0, result.output
+    frontmatter = yaml.safe_load(output.read_text(encoding="utf-8").split("---")[1])
+    assert frontmatter["provider_config"]["parameters"]["allowed_domains"] == expected

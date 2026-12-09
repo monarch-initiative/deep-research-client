@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+from collections.abc import Sequence
 from dataclasses import dataclass
 import asyncio
 import logging
@@ -235,6 +236,39 @@ class _EffectiveResearchOptions:
     use_cborg: bool
     api_key_env: Optional[str]
     warnings: list[str]
+
+
+def _parse_cli_params(
+    param_strs: Sequence[str],
+    provider_name: Optional[str] = None,
+) -> dict[str, Any]:
+    """Parse ``--param key=value`` strings into a provider parameter dict.
+
+    Repeated keys accumulate into a single list when ``provider_name`` names a
+    provider whose field is list-typed (e.g. ``--param allowed_domains=a.org
+    --param allowed_domains=b.org``); scalar fields keep last-wins semantics.
+    """
+    from .provider_params import _parse_list_param, is_list_param_field
+
+    parsed: dict[str, Any] = {}
+    for param_str in param_strs:
+        if "=" not in param_str:
+            raise ValueError(
+                f"Invalid parameter format: '{param_str}'. Use 'key=value'"
+            )
+        raw_key, raw_value = param_str.split("=", 1)
+        key = raw_key.strip()
+        value = raw_value.strip()
+        if provider_name and is_list_param_field(provider_name, key):
+            items = _parse_list_param(value)
+            existing = parsed.get(key)
+            if isinstance(existing, list):
+                existing.extend(items)
+            else:
+                parsed[key] = items
+        else:
+            parsed[key] = value
+    return parsed
 
 
 def _resolve_provider_hint(
@@ -1046,21 +1080,6 @@ def research(
         _error("Either provide a query or use --template")
         raise typer.Exit(1)
 
-    # Parse provider parameters if provided
-    provider_params = {}
-    if param:
-        try:
-            for param_str in param:
-                if '=' not in param_str:
-                    raise ValueError(
-                        f"Invalid parameter format: '{param_str}'. Use 'key=value'")
-                key, value = param_str.split('=', 1)
-                provider_params[key.strip()] = value.strip()
-            logger.debug(f"Parsed provider parameters: {provider_params}")
-        except ValueError as e:
-            _error(f"Could not parse --param: {e}")
-            raise typer.Exit(1)
-
     # Setup cache configuration
     cache_config = CacheConfig(enabled=not no_cache)
     if cache_dir:
@@ -1076,6 +1095,16 @@ def research(
         cache_config=cache_config,
         fallback_provider=fallback_provider,
     )
+
+    # Parse provider parameters if provided
+    provider_params: dict[str, Any] = {}
+    if param:
+        try:
+            provider_params = _parse_cli_params(param, effective_options.provider_hint)
+            logger.debug(f"Parsed provider parameters: {provider_params}")
+        except ValueError as e:
+            _error(f"Could not parse --param: {e}")
+            raise typer.Exit(1)
 
     # Handle proxy/endpoint configuration
     proxy_base_url = None

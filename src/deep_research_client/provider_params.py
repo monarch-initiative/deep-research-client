@@ -1,6 +1,8 @@
 """Provider-specific parameter models using Pydantic for validation."""
 
-from typing import Optional, Literal, List, Type, Any, Dict
+import json
+import types
+from typing import Any, Dict, List, Literal, Optional, Type, Union, get_args, get_origin
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 from .artifact_selection import DEFAULT_MAX_BYTES, split_name_list
@@ -1106,12 +1108,80 @@ def get_provider_params_class(provider_name: str) -> type[BaseProviderParams]:
     return params_class
 
 
+def _is_list_annotation(annotation: Any) -> bool:
+    """Return True if a field type annotation accepts a ``list`` (including ``Optional[list[...]]``).
+
+    >>> _is_list_annotation(list[str])
+    True
+    >>> _is_list_annotation(Optional[List[str]])
+    True
+    >>> _is_list_annotation(Optional[str])
+    False
+    """
+    origin = get_origin(annotation)
+    if origin is list:
+        return True
+    if origin is Union or origin is types.UnionType:
+        return any(_is_list_annotation(arg) for arg in get_args(annotation))
+    return False
+
+
+def _parse_list_param(value: str) -> list[Any]:
+    """Parse a CLI/string value for a list-typed provider parameter.
+
+    Accepts either a JSON list (useful when an item itself contains a comma) or
+    a comma-separated string with surrounding whitespace stripped from each item.
+
+    >>> _parse_list_param("pubmed.ncbi.nlm.nih.gov, orpha.net")
+    ['pubmed.ncbi.nlm.nih.gov', 'orpha.net']
+    >>> _parse_list_param('["orpha.net", "a,b"]')
+    ['orpha.net', 'a,b']
+    >>> _parse_list_param("")
+    []
+    """
+    stripped = value.strip()
+    if not stripped:
+        return []
+    if stripped.startswith("["):
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON list: {value!r} ({exc.msg})") from exc
+        if not isinstance(parsed, list):
+            raise ValueError(f"Expected a JSON list, got {type(parsed).__name__}: {value!r}")
+        return parsed
+    return [part.strip() for part in stripped.split(",") if part.strip()]
+
+
+def is_list_param_field(provider_name: str, field_name: str) -> bool:
+    """Return True if ``field_name`` is a list-typed parameter on ``provider_name``.
+
+    >>> is_list_param_field("mock", "allowed_domains")
+    True
+    >>> is_list_param_field("mock", "response_delay")
+    False
+    >>> is_list_param_field("nonexistent", "allowed_domains")
+    False
+    """
+    params_class = PROVIDER_PARAMS_REGISTRY.get(provider_name)
+    if params_class is None:
+        return False
+    field_info = params_class.model_fields.get(field_name)
+    if field_info is None:
+        return False
+    return _is_list_annotation(field_info.annotation)
+
+
 def create_provider_params(
     provider_name: str,
     model: Optional[str] = None,
     provider_params: Optional[Dict[str, Any]] = None
 ) -> BaseProviderParams:
     """Create and validate provider parameters.
+
+    String values for list-typed fields (such as ``allowed_domains``) are
+    coerced before validation: JSON lists (starting with ``[``) are parsed with
+    ``json.loads`` and plain strings are split on commas (issue #136).
 
     Args:
         provider_name: Name of the provider
@@ -1132,6 +1202,17 @@ def create_provider_params(
         param_data["model"] = model
     if provider_params:
         param_data.update(provider_params)
+
+    # Coerce string values for list-typed fields (CLI --param arrives as str).
+    for field_name, value in list(param_data.items()):
+        if not isinstance(value, str):
+            continue
+        field_info = params_class.model_fields.get(field_name)
+        if field_info is not None and _is_list_annotation(field_info.annotation):
+            try:
+                param_data[field_name] = _parse_list_param(value)
+            except ValueError as e:
+                raise ValueError(f"Invalid parameters for {provider_name}: {field_name}: {e}") from e
 
     # Validate and create parameters
     try:

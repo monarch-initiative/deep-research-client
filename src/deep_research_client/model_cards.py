@@ -870,7 +870,7 @@ def create_toxindex_model_cards() -> ProviderModelCards:
     """Create model cards for ToxIndex (issue #98).
 
     Default mode (``document-search``) runs full-text search over licensed Kiln
-    toxicology and regulatory document bricks (``GET /v1/kiln/search``).
+    toxicology and regulatory document bricks (``POST /v1/tools/document_search``).
     ``sage`` remains a stub for research until ToxIndex ships a submit route,
     though finished Sage conversations can be retrieved by ID.
     """
@@ -904,7 +904,7 @@ def create_toxindex_model_cards() -> ProviderModelCards:
         limitations=[
             "Full-text retrieval only (returns ranked passages, not LLM synthesis)",
             "Works best with succinct queries (~2-15 words); long prompts are condensed automatically",
-            "Citations identify Kiln brick/document IDs and SHA-256 digests rather than PMIDs or DOIs",
+            "Publication IDs (PMID, PMCID, DOI, OpenAlex) and agency URLs are resolved where Kiln holds metadata; other hits fall back to brick/document/SHA-256 provenance",
         ],
     )
 

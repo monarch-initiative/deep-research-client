@@ -8,10 +8,11 @@ agent (Sage) through its bearer-authenticated API
 What is wired up here:
 
 - :meth:`ToxIndexProvider.research` (default model ``document-search``) runs
-  full-text search over licensed Kiln document bricks via ``GET /kiln/search``,
-  condensing long or Markdown-templated prompts into succinct search queries
-  and formatting ranked documents, matched passages, and SHA-256 provenance as
-  a :class:`ResearchResult`.
+  full-text search over licensed Kiln document bricks via
+  ``POST /tools/document_search``, condensing long or Markdown-templated
+  prompts into succinct search queries and formatting ranked documents,
+  matched passages, resolved publication IDs / source URLs, and SHA-256
+  provenance as a :class:`ResearchResult`.
 - :meth:`ToxIndexProvider.check_health` calls ``GET /whoami`` to verify the key
   and report account plan status.
 - :meth:`ToxIndexProvider.retrieve_conversation` turns a finished Sage
@@ -162,7 +163,7 @@ _BOILERPLATE_LEADIN_RE = re.compile(
 
 
 class KilnPassage(BaseModel):
-    """One matched passage returned by ``GET /kiln/search``."""
+    """One matched passage returned by ``POST /tools/document_search``."""
 
     at: int = Field(description="Passage offset within the document")
     text: str
@@ -187,7 +188,7 @@ class KilnDocument(BaseModel):
 
 
 class KilnIndexStatus(BaseModel):
-    """Index-building notice present on ``GET /kiln/search`` when incomplete."""
+    """Index-building notice present on ``POST /tools/document_search`` when incomplete."""
 
     building: Optional[str] = None
     complete: Optional[bool] = None
@@ -266,7 +267,7 @@ class KilnPublicationMetadata(BaseModel):
 
 
 class KilnSearchResponse(BaseModel):
-    """``GET /kiln/search`` or ``POST /tools/document_search`` response payload."""
+    """``POST /tools/document_search`` response payload."""
 
     documents: list[KilnDocument] = Field(default_factory=list)
     index: Optional[KilnIndexStatus] = None
@@ -497,17 +498,17 @@ def prepare_search_query(
 ) -> str:
     """Condense a user prompt into a succinct query for ToxIndex Kiln search.
 
-    Kiln's ``/kiln/search`` runs full-text search across every term in ``q``;
-    long Markdown research templates (such as DisMech prompts) contain section
-    boilerplate that drops recall to zero. Short plain-text queries pass
-    through cleaned; structured multi-line Markdown prompts extract labeled
-    subject fields (e.g. ``Disease Name`` or ``Chemical``) plus the opening
-    substantive prose, stripped of generic report-writing lead-ins and bounded
-    at a word boundary to ``char_limit``.
+    ToxIndex's ``POST /tools/document_search`` runs full-text search across
+    every term in ``query``; long Markdown research templates (such as DisMech
+    prompts) contain section boilerplate that drops recall to zero. Short
+    plain-text queries pass through cleaned; structured multi-line Markdown
+    prompts extract labeled subject fields (e.g. ``Disease Name`` or
+    ``Chemical``) plus the opening substantive prose, stripped of generic
+    report-writing lead-ins and bounded at a word boundary to ``char_limit``.
 
     Args:
         query: Raw research query or Markdown template.
-        char_limit: Maximum characters to send to ``GET /kiln/search``.
+        char_limit: Maximum characters to send to ``POST /tools/document_search``.
 
     Returns:
         A succinct plain-text search query.
@@ -1031,7 +1032,7 @@ class ToxIndexProvider(ResearchProvider):
     """Provider for ToxIndex Kiln document search and Sage conversation retrieval.
 
     The default model (``document-search``) runs full-text search over licensed
-    Kiln document bricks via ``GET /v1/kiln/search``. Requesting ``--model sage``
+    Kiln document bricks via ``POST /v1/tools/document_search``. Requesting ``--model sage``
     still raises :class:`NotImplementedError` because ToxIndex has no API route
     that submits a question to Sage yet; finished Sage conversations can be
     retrieved by ID via :meth:`retrieve_conversation`.

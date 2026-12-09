@@ -1155,7 +1155,7 @@ agent (Sage).
 
 | Model | Aliases | What it does |
 |-------|---------|--------------|
-| `document-search` *(default)* | `document_search`, `kiln-search`, `search`, `toxindex` | Full-text search over licensed Kiln document bricks (`GET /v1/kiln/search`), returning ranked documents, matched passages, and SHA-256 provenance |
+| `document-search` *(default)* | `document_search`, `kiln-search`, `search`, `toxindex` | Full-text search over licensed Kiln document bricks (`POST /v1/tools/document_search`), resolving publication IDs (PMID, PMCID, DOI, OpenAlex) and agency URLs with SHA-256 provenance |
 | `sage` | `toxindex-sage` | Retrieval only (`toxindex-conversation <id>`). Calling `research()` with `--model sage` raises `NotImplementedError` because ToxIndex's A2A endpoint (`/a2a`) still returns `501 {"error": "not implemented"}` as of 2026-12-08 |
 
 ### Setup & usage
@@ -1181,7 +1181,7 @@ deep-research-client toxindex-conversation <conversation-id> --output sage-repor
 
 ### Writing succinct search prompts
 
-Kiln's `/kiln/search` performs full-text search across every term in the query
+ToxIndex's `POST /v1/tools/document_search` performs full-text search across every term in the query
 string. Short, focused prompts (~2–15 words naming a substance, endpoint, or
 disease, e.g. `"bisphenol A genotoxicity"` or
 `"contact dermatitis pathophysiology molecular mechanisms"`) give the best
@@ -1190,7 +1190,7 @@ recall and fastest responses.
 Long structured Markdown prompts (such as DisMech disease templates) contain
 section headers and formatting instructions that drop full-text recall to zero
 if sent verbatim. `ToxIndexProvider` automatically condenses structured
-Markdown prompts before calling `/kiln/search` — stripping YAML frontmatter,
+Markdown prompts before calling `POST /v1/tools/document_search` — stripping YAML frontmatter,
 template boilerplate, placeholder fields like `(if available)`, and
 formatting/output sections, and truncating at a word boundary to
 `query_char_limit` (default `160` characters). Both the original query and the
@@ -1203,7 +1203,7 @@ under `run_metadata`.
 - `bricks` (list of strings or comma-separated string, optional): Kiln brick
   slugs to restrict search to; omit to search every licensed brick.
 - `query_char_limit` (int, default `160`, range `20..500`): maximum characters
-  sent to `/kiln/search` after query condensation.
+  sent to `POST /v1/tools/document_search` after query condensation.
 
 ### Retrieving Sage conversations
 

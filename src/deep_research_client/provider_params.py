@@ -498,7 +498,7 @@ class ToxIndexParams(BaseProviderParams):
     """Parameters specific to the ToxIndex provider.
 
     Default mode (``document-search``) runs full-text search over licensed Kiln
-    reference and regulatory document bricks (``GET /v1/kiln/search``).
+    reference and regulatory document bricks (``POST /v1/tools/document_search``).
     """
 
     limit: int = Field(

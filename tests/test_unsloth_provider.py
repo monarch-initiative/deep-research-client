@@ -108,7 +108,7 @@ def test_citations_are_the_pages_the_report_links_to_not_every_page_collected(re
 def test_every_collected_page_is_either_a_citation_or_listed_as_uncited(recorded):
     """The pages a run found and the report left out are kept as leads, apart from the citations."""
     result = result_of(recorded)
-    cited = {citation.rsplit(" - ", 1)[1] for citation in result.citations}
+    cited = {citation.rsplit(" - ", 1)[-1] for citation in result.citations}
     uncited = [source["url"] for source in result.run_metadata["sources_uncited"]]
 
     assert not cited & set(uncited)

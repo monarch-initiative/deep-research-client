@@ -58,17 +58,9 @@ class StandInProvider(MockProvider):
 
 
 class CostlyProvider(StandInProvider):
-    """A real-report provider that runs only when named, like claude_managed."""
+    """A real-report provider that is a fallback only when named, like claude_managed."""
 
     automatic_fallback = False
-    auto_select = False
-
-
-class NoAutoFallbackProvider(StandInProvider):
-    """A real-report provider kept out of automatic fallback but allowed unnamed, like unsloth."""
-
-    automatic_fallback = False
-    auto_select = True
 
 
 class UnclassifiableFailure(StandInProvider):
@@ -207,7 +199,7 @@ def test_mock_provider_raises_the_named_failure(error_type, expected_class):
     """Each error_type produces the real exception class it names."""
     client = _client((PRIMARY, _params(error_type=error_type)))
     with pytest.raises(expected_class):
-        client.research("q")
+        client.research("q", provider=PRIMARY)
 
 
 def test_the_mocks_quota_failure_has_the_shape_a_real_one_has():
@@ -241,7 +233,7 @@ def test_typed_error_wins_over_the_generic_one():
     """Answering with the vaguer error would throw information away."""
     client = _client((PRIMARY, _params(error_type="billing", include_error=True)))
     with pytest.raises(ProviderBillingError):
-        client.research("q")
+        client.research("q", provider=PRIMARY)
 
 
 # --------------------------------------------------------------------------
@@ -363,10 +355,11 @@ def test_a_named_but_unconfigured_provider_is_recorded_not_silently_dropped():
     assert skipped.reason
 
 
-def test_fallback_without_a_named_provider_starts_from_the_first_available():
-    """Letting the client choose still falls back from whatever it chose."""
+def test_fallback_without_a_named_provider_starts_from_claude_code_in_session(monkeypatch):
+    """Inside a Claude Code session, unnamed fallback=True starts from claude_code."""
+    monkeypatch.setenv("CLAUDECODE", "1")
     client = _client(
-        (PRIMARY, _params(error_type="quota")),
+        ("claude_code", _params(error_type="quota")),
         (BACKUP, _params()),
     )
     result = client.research("q", fallback=True)
@@ -778,81 +771,165 @@ def test_naming_a_costly_provider_still_honours_it():
     assert result.fell_back is True
 
 
-def test_a_costly_provider_is_not_picked_when_no_provider_is_named():
-    """Naming nobody is not a request for the expensive run, even when it comes first."""
-    client = _client()
-    # Replaces _client's own PRIMARY, so the costly provider is registered first.
-    client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
-    client.registry.register(StandInProvider(ProviderConfig(name=SPARE), _params()))
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({}, False),
+        ({"CLAUDECODE": "1"}, True),
+        ({"CLAUDECODE": "true"}, True),
+        ({"CLAUDECODE": "0"}, False),
+        ({"CLAUDE_CODE_REMOTE": "true"}, True),
+        ({"CLAUDE_CODE_REMOTE": "1"}, True),
+        ({"CLAUDE_CODE_REMOTE": "false"}, False),
+        ({"CLAUDE_CODE_ENTRYPOINT": "cli"}, True),
+        ({"CLAUDE_CODE_ENTRYPOINT": "vscode"}, True),
+        ({"CLAUDE_CODE_ENTRYPOINT": "   "}, False),
+    ],
+)
+def test_in_claude_code_session_detects_local_and_cloud_markers(env, expected):
+    from deep_research_client.client import in_claude_code_session
 
-    assert client.research("q").provider == SPARE
+    assert in_claude_code_session(env) is expected
 
 
-def test_only_costly_providers_available_and_none_named_refuses():
-    """With nothing else to run, the caller is told to name it rather than billed."""
-    client = _client()
-    # Replaces _client's own PRIMARY, leaving the costly provider the only one.
-    client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
+@pytest.mark.parametrize(
+    ("env_var", "env_val"),
+    [
+        ("CLAUDECODE", "1"),
+        ("CLAUDE_CODE_REMOTE", "true"),
+        ("CLAUDE_CODE_ENTRYPOINT", "cli"),
+    ],
+)
+def test_unnamed_run_defaults_to_claude_code_inside_local_and_cloud_sessions(
+    monkeypatch, env_var, env_val
+):
+    """Inside a Claude Code session, claude_code is chosen even if another provider comes first."""
+    for key in ("CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(env_var, env_val)
 
+    client = _client(
+        (PRIMARY, _params()),
+        ("claude_code", _params()),
+    )
+    assert client.get_default_provider() == "claude_code"
+    assert client.research("q").provider == "claude_code"
+
+
+def test_unnamed_run_refuses_outside_claude_code_session_even_when_claude_code_is_available(
+    monkeypatch,
+):
+    """Outside a Claude Code session, callers must specify --provider explicitly."""
+    for key in ("CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
+        monkeypatch.delenv(key, raising=False)
+
+    client = _client(
+        ("claude_code", _params()),
+        (SPARE, _params()),
+    )
+
+    assert client.get_default_provider() is None
     with pytest.raises(NoProvidersConfiguredError) as exc_info:
         client.research("q")
     msg = exc_info.value.actionable_message()
-    assert f"{PRIMARY} runs only when named" in msg
+    assert "No default provider outside a Claude Code session" in msg
+    assert "re-run with --provider <name>" in msg
+    assert "claude_code" in msg and SPARE in msg
+    assert "set up at least one" not in msg
+
+    # fallback=True without a named provider also refuses outside a session.
+    with pytest.raises(NoProvidersConfiguredError):
+        client.research("q", fallback=True)
+
+    # Explicit provider= still works outside a Claude Code session.
+    assert client.research("q", provider="claude_code").provider == "claude_code"
+    assert client.research("q", provider=SPARE).provider == SPARE
+
+
+def test_unnamed_run_refuses_inside_claude_code_session_when_claude_code_is_unavailable(
+    monkeypatch,
+):
+    """In a Claude Code session without claude_code available, require explicit --provider."""
+    monkeypatch.setenv("CLAUDECODE", "1")
+    client = _client((PRIMARY, _params()))
+
+    assert client.get_default_provider() is None
+    with pytest.raises(NoProvidersConfiguredError) as exc_info:
+        client.research("q")
+    msg = exc_info.value.actionable_message()
+    assert "claude_code is not available" in msg
     assert f"re-run with --provider {PRIMARY}" in msg
     assert "set up at least one" not in msg
-    assert client.research("q", provider=PRIMARY).provider == PRIMARY
 
 
-def test_multiple_costly_providers_refusal_uses_plural_grammar():
-    """Plural verb and generic --provider <name> remedy when >1 costly providers exist."""
-    client = _client()
-    client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
-    client.registry.register(CostlyProvider(ProviderConfig(name=SPARE), _params()))
-
-    with pytest.raises(NoProvidersConfiguredError) as exc_info:
-        client.research("q")
-    msg = exc_info.value.actionable_message()
-    assert f"{PRIMARY}, {SPARE} run only when named" in msg
-    assert "re-run with --provider <name>" in msg
-    assert "set up at least one" not in msg
-
-
-def test_costly_provider_named_in_fallback_list_with_no_primary_still_runs():
-    """Explicitly naming a costly provider via fallback= reaches it even with no primary."""
-    client = _client()
+def test_costly_provider_named_in_fallback_list_with_no_primary_still_runs(monkeypatch):
+    """Explicitly naming a provider via fallback= starts from that list inside or outside a session."""
+    for key in ("CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
+        monkeypatch.delenv(key, raising=False)
+    client = _client(("claude_code", _params()))
     client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
 
     assert client.research("q", fallback=[PRIMARY]).provider == PRIMARY
 
-
-def test_non_costly_no_fallback_provider_still_runs_when_unnamed():
-    """Providers like unsloth stay out of fallback but still run when they are the only one."""
-    client = _client()
-    client.registry.register(NoAutoFallbackProvider(ProviderConfig(name=PRIMARY), _params()))
-
-    assert client.research("q").provider == PRIMARY
+    # Even inside a Claude Code session, an explicit fallback list starts from what was named.
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert client.research("q", fallback=[PRIMARY]).provider == PRIMARY
 
 
-def test_cli_provider_hint_skips_non_auto_selectable_providers(bare_machine, monkeypatch):
-    """CLI option/timeout hints match the provider the client will actually pick."""
+def test_cli_provider_hint_returns_claude_code_only_in_session(bare_machine, monkeypatch):
+    """CLI hint matches client default: claude_code only in a session when available."""
+    import shutil
+
+    for key in ("CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("UNSLOTH_API_KEY", "unsloth-test")
 
-    hint = cli_module._resolve_provider_hint(None, CacheConfig(enabled=False))
-    assert hint == "unsloth"
+    assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) is None
+
+    # Inside a Claude Code session with claude on PATH -> resolves to claude_code.
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *args, **kwargs: "/usr/bin/claude" if name == "claude" else None,
+    )
+    assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) == "claude_code"
+
+    # Explicit --fallback-provider overrides the implicit session default, matching client.py.
+    assert (
+        cli_module._resolve_provider_hint(
+            None, CacheConfig(enabled=False), fallback_provider=["asta", "openai"]
+        )
+        == "asta"
+    )
+
+    # Inside a Claude Code session with claude_code disabled -> None.
+    monkeypatch.setenv("DISABLE_CLAUDE_CODE_PROVIDER", "true")
+    assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) is None
+
+
+def test_cli_research_without_provider_outside_session_fails_cleanly(bare_machine, monkeypatch):
+    """Running `research` without --provider outside a session exits 1 cleanly with guidance."""
+    for key in ("CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("ENABLE_MOCK_PROVIDER", "true")
+
+    result = CliRunner().invoke(cli_module.app, ["research", "What is CRISPR?", "--no-cache"])
+    assert result.exit_code == 1
+    assert "No default provider outside a Claude Code session" in result.stderr
+    assert "--provider mock" in result.stderr
+    assert "Traceback" not in result.output
 
 
 def test_providers_are_automatic_fallbacks_by_default_except_claude_managed():
-    """The exclusion is opt-in; claude_managed also opts out of unnamed auto_select."""
+    """The fallback exclusion is opt-in; claude_managed and unsloth opt out."""
     from deep_research_client.client import load_provider_class
     from deep_research_client.providers import ResearchProvider
 
     assert ResearchProvider.automatic_fallback is True
-    assert ResearchProvider.auto_select is True
     assert load_provider_class("claude_managed").automatic_fallback is False
-    assert load_provider_class("claude_managed").auto_select is False
     assert load_provider_class("unsloth").automatic_fallback is False
-    assert load_provider_class("unsloth").auto_select is True
 
 
 def test_real_providers_declare_themselves_real_by_default():

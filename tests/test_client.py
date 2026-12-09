@@ -240,7 +240,7 @@ async def test_research_with_mock_provider():
         client.registry.register(mock_provider)
 
         # Test research
-        result = await client.aresearch("What is CRISPR?")
+        result = await client.aresearch("What is CRISPR?", provider="mock")
 
         assert result is not None
         assert result.markdown.startswith("# Research Result")
@@ -265,7 +265,7 @@ def test_research_sync():
         client.registry.register(mock_provider)
 
         # Test research
-        result = client.research("What is machine learning?")
+        result = client.research("What is machine learning?", provider="mock")
 
         assert result is not None
         assert "machine learning" in result.markdown

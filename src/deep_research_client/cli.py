@@ -240,16 +240,16 @@ class _EffectiveResearchOptions:
 def _resolve_provider_hint(
     provider: Optional[str],
     cache_config,
+    fallback_provider: Optional[List[str]] = None,
 ) -> Optional[str]:
     """Resolve the provider that would be used before proxy overrides are applied."""
     if provider:
         return provider
+    if fallback_provider:
+        return fallback_provider[0]
 
     preliminary_client = DeepResearchClient(cache_config=cache_config)
-    first_auto = preliminary_client.registry.get_first_auto_selectable()
-    if first_auto is not None:
-        return first_auto.name
-    return None
+    return preliminary_client.get_default_provider()
 
 
 def _effective_research_options(
@@ -259,9 +259,12 @@ def _effective_research_options(
     use_cborg: bool,
     api_key_env: Optional[str],
     cache_config,
+    fallback_provider: Optional[List[str]] = None,
 ) -> _EffectiveResearchOptions:
     """Discard provider-specific no-op options before request setup."""
-    provider_hint = _resolve_provider_hint(provider, cache_config)
+    provider_hint = _resolve_provider_hint(
+        provider, cache_config, fallback_provider=fallback_provider
+    )
     warnings = _collect_noop_research_option_warnings(
         provider_hint or "",
         model=model,
@@ -848,11 +851,15 @@ def research(
     query: Annotated[Optional[str], typer.Argument(
         help="Research query or question (not needed if using --template)")] = None,
     provider: Annotated[Optional[str], typer.Option(
-        help=f"Specific provider to use ({_registered_providers()})")] = None,
+        help=(
+            f"Specific provider to use ({_registered_providers()}). "
+            "Defaults to claude_code inside an active Claude Code session; "
+            "required otherwise"
+        ))] = None,
     model: Annotated[Optional[str], typer.Option(
         help="Model to use for the provider (overrides provider default)")] = None,
     fallback: Annotated[bool, typer.Option(
-        "--fallback", help="If the chosen provider cannot do the work (no credits, spent quota, rejected or missing credentials), try the other configured providers instead, in registration order. Off by default: the report records which provider actually produced it. Use --fallback-provider when the order matters")] = False,
+        "--fallback", help="If the chosen provider cannot do the work (no credits, spent quota, rejected or missing credentials), try the other configured providers instead, in registration order. Off by default and does not pick a starting provider on its own outside a Claude Code session. Use --fallback-provider when the order matters")] = False,
     fallback_provider: Annotated[Optional[List[str]], typer.Option(
         "--fallback-provider", help="Provider to fall back to, in preference order (repeatable). Implies --fallback and replaces its automatic ordering")] = None,
     output: Annotated[Optional[Path], typer.Option(
@@ -935,14 +942,14 @@ def research(
 
     \b
     Examples:
-      # Basic research
-      deep-research-client research "What is CRISPR gene editing?"
+      # Basic research (omit --provider only inside an active Claude Code session)
+      deep-research-client research "What is CRISPR gene editing?" --provider perplexity
 
       # Use specific provider with custom model
       deep-research-client research "Latest AI developments" --provider perplexity --model llama-3.1-sonar-large-128k-online
 
       # Save to file with separate citations
-      deep-research-client research "Climate change impacts" --output report.md --separate-citations
+      deep-research-client research "Climate change impacts" --provider openai --output report.md --separate-citations
 
       # Use provider-specific parameters
       deep-research-client research "Medical research" --provider perplexity --param reasoning_effort=high --param search_recency_filter=week
@@ -957,25 +964,25 @@ def research(
       deep-research-client research "CRISPR delivery" --provider falcon --fallback-provider openai --fallback-provider perplexity
 
       # Use template with variables
-      deep-research-client research --template research_template.md --var topic="machine learning" --var focus="healthcare applications"
+      deep-research-client research --provider openai --template research_template.md --var topic="machine learning" --var focus="healthcare applications"
 
       # Read query directly from Markdown/text file
       deep-research-client research --input-file topic.md --provider mock
 
       # Disable cache and specify custom cache directory
-      deep-research-client research "Real-time data" --no-cache --cache-dir ./custom_cache
+      deep-research-client research "Real-time data" --provider openai --no-cache --cache-dir ./custom_cache
 
       # Use CBORG proxy (requires CBORG_API_KEY environment variable)
-      deep-research-client research "Quantum computing advances" --use-cborg
+      deep-research-client research "Quantum computing advances" --provider openai --use-cborg
 
       # Use custom OpenAI-compatible endpoint
-      deep-research-client research "AI ethics" --base-url https://api.example.com --api-key-env CUSTOM_API_KEY
+      deep-research-client research "AI ethics" --provider openai --base-url https://api.example.com --api-key-env CUSTOM_API_KEY
 
       # Use CBORG with explicit API key environment variable
-      deep-research-client research "Climate models" --use-cborg --api-key-env MY_CBORG_KEY
+      deep-research-client research "Climate models" --provider openai --use-cborg --api-key-env MY_CBORG_KEY
 
       # Check every cited PMID/DOI before trusting the report
-      deep-research-client research "Statins and myopathy" --validate-references --output report.md
+      deep-research-client research "Statins and myopathy" --provider openai --validate-references --output report.md
     """
     from .models import CacheConfig
 
@@ -1067,6 +1074,7 @@ def research(
         use_cborg=use_cborg,
         api_key_env=api_key_env,
         cache_config=cache_config,
+        fallback_provider=fallback_provider,
     )
 
     # Handle proxy/endpoint configuration
@@ -1166,7 +1174,8 @@ def research(
             logger.info(f"Using provider: {provider}")
     else:
         logger.info(f"Available providers: {', '.join(available_providers)}")
-        logger.info(f"Using: {available_providers[0]}")
+        if effective_options.provider_hint:
+            logger.info(f"Using: {effective_options.provider_hint}")
 
     for warning in effective_options.warnings:
         _warn(warning)

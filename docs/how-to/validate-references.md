@@ -87,7 +87,7 @@ keeps everything.
 This happens by default:
 
 ```bash
-deep-research-client research "Statins and myopathy risk" --output statins.md
+deep-research-client research "Statins and myopathy risk" --provider openai --output statins.md
 ```
 
 The saved report gains both a `## Reference Validation` section and a frontmatter summary:
@@ -292,7 +292,7 @@ References not yet cached are still fetched and written, so a run adds new files
 leaves the committed ones alone:
 
 ```bash
-deep-research-client research "..." --validation-cache-dir references_cache --validation-trust-cache
+deep-research-client research "..." --provider openai --validation-cache-dir references_cache --validation-trust-cache
 deep-research-client validate-references report.md --cache-dir references_cache --trust-cache
 deep-research-client claims verify report.claims.json --check-citations --cache references_cache --trust-cache
 ```
@@ -311,7 +311,7 @@ the entry is served as it is.
 from deep_research_client import DeepResearchClient, ReferenceValidator
 
 client = DeepResearchClient()
-result = client.research("Statins and myopathy risk")
+result = client.research("Statins and myopathy risk", provider="openai")
 
 validator = ReferenceValidator(cache_dir="references_cache", email="you@example.org")
 report = validator.validate_result(result)

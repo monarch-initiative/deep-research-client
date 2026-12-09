@@ -335,8 +335,8 @@ def test_effective_research_options_discards_asta_noops_when_provider_is_explici
     assert len(options.warnings) == 4
 
 
-def test_effective_research_options_discards_asta_noops_when_asta_is_auto_selected():
-    """If Asta would be auto-selected, no-op CLI options should still be pruned."""
+def test_effective_research_options_does_not_auto_select_asta_outside_claude_code_session():
+    """Outside a Claude Code session, omitting --provider does not auto-select Asta."""
     with patch.dict(
         os.environ,
         {
@@ -357,12 +357,8 @@ def test_effective_research_options_discards_asta_noops_when_asta_is_auto_select
             cache_config=CacheConfig(enabled=False),
         )
 
-    assert options.provider_hint == "asta"
-    assert options.model is None
-    assert options.base_url is None
-    assert options.use_cborg is False
-    assert options.api_key_env is None
-    assert len(options.warnings) == 4
+    assert options.provider_hint is None
+    assert options.warnings == []
 
 
 def test_research_warnings_stay_out_of_the_report_on_stdout():

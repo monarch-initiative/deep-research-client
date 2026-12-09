@@ -17,13 +17,13 @@ Complete [Getting Started](getting-started.md) first.
 Let's research a topic in depth:
 
 ```bash
-deep-research-client research "Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation"
+deep-research-client research "Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation" --provider perplexity
 ```
 
 Or using uvx without installation:
 
 ```bash
-uvx deep-research-client research "Analyze recent clinical trial evidence for SGLT2 inhibitors in heart failure treatment"
+uvx deep-research-client research "Analyze recent clinical trial evidence for SGLT2 inhibitors in heart failure treatment" --provider perplexity
 ```
 
 ## Understanding the Output
@@ -68,13 +68,14 @@ Key fields:
 Save the research report:
 
 ```bash
-deep-research-client research "Review mechanisms of resistance to checkpoint inhibitor immunotherapy in solid tumors" --output immunotherapy-resistance.md
+deep-research-client research "Review mechanisms of resistance to checkpoint inhibitor immunotherapy in solid tumors" --provider perplexity --output immunotherapy-resistance.md
 ```
 
 Save citations to a separate file:
 
 ```bash
 deep-research-client research "Analyze the role of gut microbiome in neurodegenerative diseases" \
+  --provider perplexity \
   --output microbiome-neurodegeneration.md \
   --separate-citations
 ```
@@ -113,10 +114,10 @@ If you run the same query twice, the second time is instant:
 
 ```bash
 # First run - calls the API (may take minutes for deep research)
-deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment"
+deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment" --provider perplexity
 
 # Second run - returns cached result immediately
-deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment"
+deep-research-client research "Review evidence for ketogenic diet in epilepsy treatment" --provider perplexity
 ```
 
 List your cached queries:

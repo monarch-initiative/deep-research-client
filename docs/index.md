@@ -16,13 +16,13 @@ pip install deep-research-client
 export PERPLEXITY_API_KEY="your-key"
 
 # Run a research query
-deep-research-client research "Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation"
+deep-research-client research "Research the human CFAP300 gene including molecular function, disease associations, and evolutionary conservation" --provider perplexity
 ```
 
 Or run without installation:
 
 ```bash
-uvx deep-research-client research "Analyze recent advances in solid-state battery technology for electric vehicles, focusing on materials science breakthroughs since 2023"
+uvx deep-research-client research "Analyze recent advances in solid-state battery technology for electric vehicles, focusing on materials science breakthroughs since 2023" --provider perplexity
 ```
 
 ## Features
@@ -84,14 +84,14 @@ Background and concepts:
 ## Common Commands
 
 ```bash
-# Research with default provider
-deep-research-client research "Review the current evidence on microplastics in human tissue and potential health implications"
+# Research with a specific provider (omit --provider only inside an active Claude Code session)
+deep-research-client research "Review the current evidence on microplastics in human tissue and potential health implications" --provider perplexity
 
 # Use specific provider for scientific literature
 deep-research-client research "Summarize mechanisms of ferroptosis in cancer therapy" --provider edison
 
 # Save comprehensive report to file
-deep-research-client research "Analyze the state of nuclear fusion research including ITER progress and private sector developments" --output fusion-report.md
+deep-research-client research "Analyze the state of nuclear fusion research including ITER progress and private sector developments" --provider openai --output fusion-report.md
 
 # List available providers
 deep-research-client providers

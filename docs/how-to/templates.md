@@ -19,7 +19,7 @@ Research the {gene} gene in {organism}, focusing on:
 ### Use the Template
 
 ```bash
-deep-research-client research \
+deep-research-client research --provider openai \
   --template gene_research.md \
   --var "gene=TP53" \
   --var "organism=human"
@@ -72,7 +72,7 @@ Focus on:
 Use it:
 
 ```bash
-deep-research-client research \
+deep-research-client research --provider openai \
   --template research.md.j2 \
   --var "topic=quantum computing" \
   --var "context=healthcare" \
@@ -163,7 +163,7 @@ Emphasize discoveries from {{year}} onwards.
 Usage:
 
 ```bash
-deep-research-client research \
+deep-research-client research --provider openai \
   --template gene_template.md.j2 \
   --var "gene=BRCA1" \
   --var "include_function=true" \
@@ -188,7 +188,7 @@ Include:
 Usage:
 
 ```bash
-deep-research-client research \
+deep-research-client research --provider openai \
   --template drug_template.md \
   --var "drug_name=metformin" \
   --var "condition=type 2 diabetes"

@@ -252,6 +252,16 @@ def test_create_provider_params_rejects_malformed_json_list():
         create_provider_params("mock", provider_params={"allowed_domains": '["unclosed'})
 
 
+def test_direct_model_construction_coerces_list_fields():
+    """Coercion lives on BaseProviderParams so direct construction works too."""
+    from deep_research_client.provider_params import ClaudeCodeParams, MockParams, ToxIndexParams
+
+    assert MockParams(allowed_domains="a.org, b.org").allowed_domains == ["a.org", "b.org"]
+    assert ClaudeCodeParams(add_dirs="/a,/b").add_dirs == ["/a", "/b"]
+    # Optional[List[str]] defaulting to None maps empty string back to None.
+    assert ToxIndexParams(bricks="").bricks is None
+
+
 @pytest.mark.parametrize(
     ("param_args", "expected"),
     [
@@ -270,8 +280,15 @@ def test_create_provider_params_rejects_malformed_json_list():
             ],
             ["pubmed.ncbi.nlm.nih.gov", "orpha.net"],
         ),
+        (
+            [
+                "--param", "allowed_domains=a.org,b.org",
+                "--param", "allowed_domains=c.org",
+            ],
+            ["a.org", "b.org", "c.org"],
+        ),
     ],
-    ids=["comma-separated", "json-list", "repeated-flag"],
+    ids=["comma-separated", "json-list", "repeated-flag", "mixed-csv-and-repeated"],
 )
 def test_cli_research_param_accepts_list_typed_fields(tmp_path, param_args, expected):
     """End-to-end CLI --param sets allowed_domains via CSV, JSON, or repeated flags (#136)."""
@@ -297,3 +314,37 @@ def test_cli_research_param_accepts_list_typed_fields(tmp_path, param_args, expe
     assert result.exit_code == 0, result.output
     frontmatter = yaml.safe_load(output.read_text(encoding="utf-8").split("---")[1])
     assert frontmatter["provider_config"]["parameters"]["allowed_domains"] == expected
+
+
+def test_cli_research_param_rejects_malformed_json_and_keeps_scalar_last_wins(tmp_path):
+    """Malformed JSON list fails cleanly at CLI; repeated scalar keeps last-wins."""
+    from typer.testing import CliRunner
+    import yaml
+
+    from deep_research_client.cli import app
+
+    bad = CliRunner().invoke(
+        app,
+        [
+            "research", "test", "--provider", "mock", "--no-cache",
+            "--param", 'allowed_domains=["unclosed',
+        ],
+        env={"ENABLE_MOCK_PROVIDER": "true"},
+    )
+    assert bad.exit_code == 1
+    assert "Could not parse --param" in bad.stderr
+
+    output = tmp_path / "scalar.md"
+    ok = CliRunner().invoke(
+        app,
+        [
+            "research", "test", "--provider", "mock", "--no-cache",
+            "--no-validate-references", "--output", str(output),
+            "--param", "response_delay=0.2",
+            "--param", "response_delay=0.0",
+        ],
+        env={"ENABLE_MOCK_PROVIDER": "true"},
+    )
+    assert ok.exit_code == 0, ok.output
+    frontmatter = yaml.safe_load(output.read_text(encoding="utf-8").split("---")[1])
+    assert frontmatter["provider_config"]["parameters"]["response_delay"] == 0.0

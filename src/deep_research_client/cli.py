@@ -248,7 +248,7 @@ def _parse_cli_params(
     provider whose field is list-typed (e.g. ``--param allowed_domains=a.org
     --param allowed_domains=b.org``); scalar fields keep last-wins semantics.
     """
-    from .provider_params import _parse_list_param, is_list_param_field
+    from .provider_params import is_list_param_field, parse_list_param
 
     parsed: dict[str, Any] = {}
     for param_str in param_strs:
@@ -260,7 +260,7 @@ def _parse_cli_params(
         key = raw_key.strip()
         value = raw_value.strip()
         if provider_name and is_list_param_field(provider_name, key):
-            items = _parse_list_param(value)
+            items = parse_list_param(value)
             existing = parsed.get(key)
             if isinstance(existing, list):
                 existing.extend(items)
@@ -911,7 +911,7 @@ def research(
     var: Annotated[Optional[List[str]], typer.Option(
         help="Template variable as 'key=value' (can be used multiple times)")] = None,
     param: Annotated[Optional[List[str]], typer.Option(
-        help="Provider-specific parameter as 'key=value' (can be used multiple times)")] = None,
+        help="Provider-specific parameter as 'key=value' (repeatable; list-typed params accept 'a,b', a JSON list, or repeated flags)")] = None,
     timeout: Annotated[Optional[int], typer.Option(
         "--timeout", min=1, help="Timeout in seconds for the chosen provider, replacing its default. What it limits differs per provider (a gap between streamed chunks, a whole-run deadline, a limit per code execution); the run logs which, and docs/reference/providers.md lists them. Not applied to a fallback provider")] = None,
     base_url: Annotated[Optional[str], typer.Option(

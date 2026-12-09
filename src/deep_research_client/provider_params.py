@@ -9,6 +9,61 @@ from .artifact_selection import DEFAULT_MAX_BYTES, split_name_list
 from .toolsets.tooluniverse import ToolUniverseMixin, ToolUniverseSelection
 
 
+def _is_list_annotation(annotation: Any) -> bool:
+    """Return True if a field type annotation accepts ``list`` (including ``Optional[list[...]]``).
+
+    Checks only ``list`` (not ``tuple``, ``Sequence``, or ``set``).
+
+    >>> _is_list_annotation(list[str])
+    True
+    >>> _is_list_annotation(Optional[List[str]])
+    True
+    >>> _is_list_annotation(Optional[str])
+    False
+    """
+    origin = get_origin(annotation)
+    if origin is list:
+        return True
+    if origin is Union or origin is types.UnionType:
+        return any(_is_list_annotation(arg) for arg in get_args(annotation))
+    return False
+
+
+def parse_list_param(value: str) -> list[Any]:
+    """Parse a CLI/string value for a list-typed provider parameter.
+
+    Accepts either a JSON list (useful when an item itself contains a comma) or
+    a comma-separated string with surrounding whitespace stripped from each item.
+
+    >>> parse_list_param("pubmed.ncbi.nlm.nih.gov, orpha.net")
+    ['pubmed.ncbi.nlm.nih.gov', 'orpha.net']
+    >>> parse_list_param('["orpha.net", "a,b"]')
+    ['orpha.net', 'a,b']
+    >>> parse_list_param("")
+    []
+    """
+    stripped = value.strip()
+    if not stripped:
+        return []
+    if stripped.startswith("["):
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON list: {value!r} ({exc.msg})") from exc
+        if not isinstance(parsed, list):
+            raise ValueError(f"Expected a JSON list, got {type(parsed).__name__}: {value!r}")
+        return parsed
+    return [part.strip() for part in stripped.split(",") if part.strip()]
+
+
+def _has_before_field_validator(cls: type[BaseModel], field_name: str) -> bool:
+    """Return True if ``cls`` defines a ``mode='before'`` field validator for ``field_name``."""
+    return any(
+        dec.info.mode == "before" and field_name in dec.info.fields
+        for dec in cls.__pydantic_decorators__.field_validators.values()
+    )
+
+
 class BaseProviderParams(BaseModel):
     """Base provider parameters that all providers can accept."""
 
@@ -32,6 +87,30 @@ class BaseProviderParams(BaseModel):
         extra="forbid",  # Reject unknown fields
         validate_assignment=True  # Validate on assignment
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_list_fields(cls, data: Any) -> Any:
+        """Coerce string values for list-typed fields before Pydantic validation (#136)."""
+        if not isinstance(data, dict):
+            return data
+        updated: Optional[dict[str, Any]] = None
+        for field_name, value in data.items():
+            if not isinstance(value, str):
+                continue
+            field_info = cls.model_fields.get(field_name)
+            if (
+                field_info is None
+                or not _is_list_annotation(field_info.annotation)
+                or _has_before_field_validator(cls, field_name)
+            ):
+                continue
+            if updated is None:
+                updated = dict(data)
+            parsed = parse_list_param(value)
+            # Preserve None for Optional[List[...]] fields whose default is None.
+            updated[field_name] = None if not parsed and field_info.default is None else parsed
+        return updated if updated is not None else data
 
 
 class PerplexityParams(BaseProviderParams):
@@ -525,15 +604,6 @@ class ToxIndexParams(BaseProviderParams):
             "condensing Markdown or long research prompts near a word boundary."
         ),
     )
-
-    @field_validator("bricks", mode="before")
-    @classmethod
-    def _parse_bricks(cls, value: Any) -> Any:
-        """Accept a comma-separated brick string from CLI ``--param bricks=a,b``."""
-        if isinstance(value, str):
-            items = [part.strip() for part in value.split(",") if part.strip()]
-            return items or None
-        return value
 
 
 class CyberianParams(ToolUniverseMixin, BaseProviderParams):
@@ -1108,51 +1178,6 @@ def get_provider_params_class(provider_name: str) -> type[BaseProviderParams]:
     return params_class
 
 
-def _is_list_annotation(annotation: Any) -> bool:
-    """Return True if a field type annotation accepts a ``list`` (including ``Optional[list[...]]``).
-
-    >>> _is_list_annotation(list[str])
-    True
-    >>> _is_list_annotation(Optional[List[str]])
-    True
-    >>> _is_list_annotation(Optional[str])
-    False
-    """
-    origin = get_origin(annotation)
-    if origin is list:
-        return True
-    if origin is Union or origin is types.UnionType:
-        return any(_is_list_annotation(arg) for arg in get_args(annotation))
-    return False
-
-
-def _parse_list_param(value: str) -> list[Any]:
-    """Parse a CLI/string value for a list-typed provider parameter.
-
-    Accepts either a JSON list (useful when an item itself contains a comma) or
-    a comma-separated string with surrounding whitespace stripped from each item.
-
-    >>> _parse_list_param("pubmed.ncbi.nlm.nih.gov, orpha.net")
-    ['pubmed.ncbi.nlm.nih.gov', 'orpha.net']
-    >>> _parse_list_param('["orpha.net", "a,b"]')
-    ['orpha.net', 'a,b']
-    >>> _parse_list_param("")
-    []
-    """
-    stripped = value.strip()
-    if not stripped:
-        return []
-    if stripped.startswith("["):
-        try:
-            parsed = json.loads(stripped)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"Invalid JSON list: {value!r} ({exc.msg})") from exc
-        if not isinstance(parsed, list):
-            raise ValueError(f"Expected a JSON list, got {type(parsed).__name__}: {value!r}")
-        return parsed
-    return [part.strip() for part in stripped.split(",") if part.strip()]
-
-
 def is_list_param_field(provider_name: str, field_name: str) -> bool:
     """Return True if ``field_name`` is a list-typed parameter on ``provider_name``.
 
@@ -1180,8 +1205,9 @@ def create_provider_params(
     """Create and validate provider parameters.
 
     String values for list-typed fields (such as ``allowed_domains``) are
-    coerced before validation: JSON lists (starting with ``[``) are parsed with
-    ``json.loads`` and plain strings are split on commas (issue #136).
+    coerced on :class:`BaseProviderParams` via :func:`parse_list_param`: JSON
+    lists (starting with ``[``) are parsed with ``json.loads`` and plain
+    strings are split on commas (issue #136).
 
     Args:
         provider_name: Name of the provider
@@ -1202,17 +1228,6 @@ def create_provider_params(
         param_data["model"] = model
     if provider_params:
         param_data.update(provider_params)
-
-    # Coerce string values for list-typed fields (CLI --param arrives as str).
-    for field_name, value in list(param_data.items()):
-        if not isinstance(value, str):
-            continue
-        field_info = params_class.model_fields.get(field_name)
-        if field_info is not None and _is_list_annotation(field_info.annotation):
-            try:
-                param_data[field_name] = _parse_list_param(value)
-            except ValueError as e:
-                raise ValueError(f"Invalid parameters for {provider_name}: {field_name}: {e}") from e
 
     # Validate and create parameters
     try:

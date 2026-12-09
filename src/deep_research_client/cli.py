@@ -240,10 +240,13 @@ class _EffectiveResearchOptions:
 def _resolve_provider_hint(
     provider: Optional[str],
     cache_config,
+    fallback_provider: Optional[List[str]] = None,
 ) -> Optional[str]:
     """Resolve the provider that would be used before proxy overrides are applied."""
     if provider:
         return provider
+    if fallback_provider:
+        return fallback_provider[0]
 
     preliminary_client = DeepResearchClient(cache_config=cache_config)
     return preliminary_client.get_default_provider()
@@ -256,9 +259,12 @@ def _effective_research_options(
     use_cborg: bool,
     api_key_env: Optional[str],
     cache_config,
+    fallback_provider: Optional[List[str]] = None,
 ) -> _EffectiveResearchOptions:
     """Discard provider-specific no-op options before request setup."""
-    provider_hint = _resolve_provider_hint(provider, cache_config)
+    provider_hint = _resolve_provider_hint(
+        provider, cache_config, fallback_provider=fallback_provider
+    )
     warnings = _collect_noop_research_option_warnings(
         provider_hint or "",
         model=model,
@@ -1068,6 +1074,7 @@ def research(
         use_cborg=use_cborg,
         api_key_env=api_key_env,
         cache_config=cache_config,
+        fallback_provider=fallback_provider,
     )
 
     # Handle proxy/endpoint configuration
@@ -1167,7 +1174,8 @@ def research(
             logger.info(f"Using provider: {provider}")
     else:
         logger.info(f"Available providers: {', '.join(available_providers)}")
-        logger.info(f"Using: {available_providers[0]}")
+        if effective_options.provider_hint:
+            logger.info(f"Using: {effective_options.provider_hint}")
 
     for warning in effective_options.warnings:
         _warn(warning)

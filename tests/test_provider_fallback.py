@@ -896,6 +896,14 @@ def test_cli_provider_hint_returns_claude_code_only_in_session(bare_machine, mon
     )
     assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) == "claude_code"
 
+    # Explicit --fallback-provider overrides the implicit session default, matching client.py.
+    assert (
+        cli_module._resolve_provider_hint(
+            None, CacheConfig(enabled=False), fallback_provider=["asta", "openai"]
+        )
+        == "asta"
+    )
+
     # Inside a Claude Code session with claude_code disabled -> None.
     monkeypatch.setenv("DISABLE_CLAUDE_CODE_PROVIDER", "true")
     assert cli_module._resolve_provider_hint(None, CacheConfig(enabled=False)) is None

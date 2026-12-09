@@ -590,6 +590,13 @@ class DeepResearchClient:
         Code session (local or cloud) *and* ``claude_code`` is registered and
         available. Otherwise returns ``None`` so the caller must specify
         ``--provider`` / ``provider=`` explicitly (issue #139).
+
+        Args:
+            env: Optional environment mapping to inspect instead of ``os.environ``.
+
+        >>> client = DeepResearchClient(cache_config=CacheConfig(enabled=False), provider_configs={})
+        >>> client.get_default_provider(env={}) is None
+        True
         """
         if not in_claude_code_session(env):
             return None

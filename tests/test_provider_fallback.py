@@ -58,9 +58,17 @@ class StandInProvider(MockProvider):
 
 
 class CostlyProvider(StandInProvider):
-    """A real-report provider that is a fallback only when named, like claude_managed."""
+    """A real-report provider that runs only when named, like claude_managed."""
 
     automatic_fallback = False
+    auto_select = False
+
+
+class NoAutoFallbackProvider(StandInProvider):
+    """A real-report provider kept out of automatic fallback but allowed unnamed, like unsloth."""
+
+    automatic_fallback = False
+    auto_select = True
 
 
 class UnclassifiableFailure(StandInProvider):
@@ -786,18 +794,65 @@ def test_only_costly_providers_available_and_none_named_refuses():
     # Replaces _client's own PRIMARY, leaving the costly provider the only one.
     client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
 
-    with pytest.raises(NoProvidersConfiguredError, match=f"{PRIMARY} run only when named"):
+    with pytest.raises(NoProvidersConfiguredError) as exc_info:
         client.research("q")
+    msg = exc_info.value.actionable_message()
+    assert f"{PRIMARY} runs only when named" in msg
+    assert f"re-run with --provider {PRIMARY}" in msg
+    assert "set up at least one" not in msg
     assert client.research("q", provider=PRIMARY).provider == PRIMARY
 
 
+def test_multiple_costly_providers_refusal_uses_plural_grammar():
+    """Plural verb and generic --provider <name> remedy when >1 costly providers exist."""
+    client = _client()
+    client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
+    client.registry.register(CostlyProvider(ProviderConfig(name=SPARE), _params()))
+
+    with pytest.raises(NoProvidersConfiguredError) as exc_info:
+        client.research("q")
+    msg = exc_info.value.actionable_message()
+    assert f"{PRIMARY}, {SPARE} run only when named" in msg
+    assert "re-run with --provider <name>" in msg
+    assert "set up at least one" not in msg
+
+
+def test_costly_provider_named_in_fallback_list_with_no_primary_still_runs():
+    """Explicitly naming a costly provider via fallback= reaches it even with no primary."""
+    client = _client()
+    client.registry.register(CostlyProvider(ProviderConfig(name=PRIMARY), _params()))
+
+    assert client.research("q", fallback=[PRIMARY]).provider == PRIMARY
+
+
+def test_non_costly_no_fallback_provider_still_runs_when_unnamed():
+    """Providers like unsloth stay out of fallback but still run when they are the only one."""
+    client = _client()
+    client.registry.register(NoAutoFallbackProvider(ProviderConfig(name=PRIMARY), _params()))
+
+    assert client.research("q").provider == PRIMARY
+
+
+def test_cli_provider_hint_skips_non_auto_selectable_providers(bare_machine, monkeypatch):
+    """CLI option/timeout hints match the provider the client will actually pick."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("UNSLOTH_API_KEY", "unsloth-test")
+
+    hint = cli_module._resolve_provider_hint(None, CacheConfig(enabled=False))
+    assert hint == "unsloth"
+
+
 def test_providers_are_automatic_fallbacks_by_default_except_claude_managed():
-    """The exclusion is opt-in, and the Managed Agents provider opts in."""
+    """The exclusion is opt-in; claude_managed also opts out of unnamed auto_select."""
     from deep_research_client.client import load_provider_class
     from deep_research_client.providers import ResearchProvider
 
     assert ResearchProvider.automatic_fallback is True
+    assert ResearchProvider.auto_select is True
     assert load_provider_class("claude_managed").automatic_fallback is False
+    assert load_provider_class("claude_managed").auto_select is False
+    assert load_provider_class("unsloth").automatic_fallback is False
+    assert load_provider_class("unsloth").auto_select is True
 
 
 def test_real_providers_declare_themselves_real_by_default():

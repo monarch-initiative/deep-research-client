@@ -424,7 +424,8 @@ class OpenRouterProvider(ResearchProvider):
                         raise ProviderError(self.name, "unreadable answer from /credits")
                     balance = total - used
                 except ProviderError as e:
-                    balance_note = f"account balance not readable with this key ({e.status_code})"
+                    status = f"{e.status_code} " if e.status_code else ""
+                    balance_note = f"account balance not readable ({status}{e.detail})"
                 except httpx.HTTPError as e:
                     balance_note = f"account balance not readable ({type(e).__name__})"
         except ProviderError as e:

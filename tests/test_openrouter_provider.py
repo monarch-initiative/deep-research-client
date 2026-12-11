@@ -392,7 +392,7 @@ def test_a_key_that_cannot_read_the_balance_is_reachable_with_capacity_unverifie
 
     assert health.summary() == (
         "openrouter: OK (capacity unverified) - account balance not readable "
-        "with this key (403); key limit has $20.00 left"
+        "(403 Only management keys can read credits); key limit has $20.00 left"
     )
 
 
@@ -404,6 +404,7 @@ def test_a_balance_that_cannot_be_read_leaves_an_accepted_key_reachable(replay, 
     assert health.reachable is True
     assert health.capacity_verified is None
     assert health.detail.startswith("account balance not readable")
+    assert "None" not in health.detail
     assert health.detail.endswith("key limit has $20.00 left")
 
 

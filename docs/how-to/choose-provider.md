@@ -167,7 +167,10 @@ Most candidates are a paid account, and `biomni` is not: it is a local agent
 that executes generated code and may pull down a multi-gigabyte data lake the
 first time it runs. `tooluniverse` also executes code locally while using a
 configured LLM backend and scientific tools. `rss_agent` returns a digest of
-recent papers rather than an answer to the question. When it matters which one does the work, name
+recent papers rather than an answer to the question. `openrouter` follows
+`perplexity` and by default asks for the same model, Sonar Deep Research, on a
+separate account: a `perplexity` run that fails for a rejected key or a spent
+balance is then answered by the same model, billed to OpenRouter. When it matters which one does the work, name
 them yourself rather than relying on that order:
 
 ```bash

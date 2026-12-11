@@ -24,6 +24,7 @@ import pytest
 
 from deep_research_client.client import DeepResearchClient
 from deep_research_client.exceptions import (
+    MAX_DETAIL_CHARS,
     ProviderAuthError,
     ProviderBillingError,
     ProviderError,
@@ -40,6 +41,7 @@ from deep_research_client.providers.openrouter import (
     _StreamState,
     annotation_citations,
     build_payload,
+    openrouter_error,
 )
 
 STREAM_FILE = Path(__file__).parent / "input" / "openrouter_stream.sse"
@@ -138,6 +140,17 @@ def test_an_error_sent_mid_stream_is_typed_by_its_code(code, error_class, fallba
     assert type(raised.value) is error_class
     assert raised.value.status_code == code
     assert is_fallback_worthy(raised.value) is fallback_worthy
+
+
+def test_a_long_error_page_from_the_model_host_is_cut_short():
+    """The host's text is a hint; ProviderError caps it, so no page floods the console."""
+    error = openrouter_error("openrouter", 502, {
+        "code": 502, "message": "Provider returned error",
+        "metadata": {"raw": "<html>" + "x" * 5000},
+    })
+
+    assert error.detail.startswith("Provider returned error: <html>")
+    assert len(error.detail) <= MAX_DETAIL_CHARS
 
 
 def test_a_stream_cut_short_is_an_error_not_a_short_report():

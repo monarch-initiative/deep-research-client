@@ -209,6 +209,16 @@ def test_search_cannot_be_turned_off_for_an_online_model():
         build_payload(f"{GENERAL_MODEL}:online", QUESTION, OpenRouterParams(web_search=False))
 
 
+def test_an_online_suffix_on_a_model_that_searches_itself_must_be_asked_for():
+    """Two searches would share one source list; that takes web_search=true, not a suffix."""
+    with pytest.raises(ValueError, match="searches by itself"):
+        build_payload("perplexity/sonar:online", QUESTION, OpenRouterParams())
+
+    payload = build_payload("perplexity/sonar:online", QUESTION, OpenRouterParams(web_search=True))
+
+    assert payload["plugins"] == [{"id": "web"}]
+
+
 def test_cli_style_params_are_coerced():
     """``--param`` values arrive as strings."""
     params = create_provider_params(

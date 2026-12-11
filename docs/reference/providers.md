@@ -234,7 +234,9 @@ It depends on the model, and the provider handles the difference:
 A model ID ending in `:online` is OpenRouter's shorthand for the same plugin.
 Using one here still runs a single search (checked live), and the parameters
 below apply to it. `web_search=false` with an `:online` model is refused,
-since the suffix would search anyway.
+since the suffix would search anyway. So is `:online` on a Perplexity model,
+which would add a second search beside the model's own, unless
+`web_search=true` asks for both.
 
 ### Parameters
 

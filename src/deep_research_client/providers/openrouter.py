@@ -231,6 +231,17 @@ def build_payload(model: str, query: str, params: OpenRouterParams) -> Dict[str,
     ...
     ValueError: web_search=false cannot apply to openai/gpt-5-nano:online: the :online suffix asks OpenRouter to search; drop the suffix
 
+    On a Perplexity model the suffix would add a second search beside the
+    model's own, so it is refused unless ``web_search=true`` asks for exactly
+    that:
+
+    >>> build_payload("perplexity/sonar:online", "q", OpenRouterParams())
+    Traceback (most recent call last):
+    ...
+    ValueError: perplexity/sonar:online searches by itself, and the :online suffix adds a second search whose sources share the list its [n] markers number into; drop the suffix, or pass web_search=true to ask for both
+    >>> build_payload("perplexity/sonar:online", "q", OpenRouterParams(web_search=True))["plugins"]
+    [{'id': 'web'}]
+
     A filter with nothing to filter is an error:
 
     >>> build_payload("anthropic/claude-sonnet-5.5", "q", OpenRouterParams(
@@ -245,6 +256,12 @@ def build_payload(model: str, query: str, params: OpenRouterParams) -> Dict[str,
             f"OpenRouter to search; drop the suffix"
         )
     native = searches_natively(model)
+    if native and model.endswith(":online") and params.web_search is None:
+        raise ValueError(
+            f"{model} searches by itself, and the :online suffix adds a second "
+            f"search whose sources share the list its [n] markers number into; "
+            f"drop the suffix, or pass web_search=true to ask for both"
+        )
     use_plugin = params.web_search if params.web_search is not None else not native
 
     payload: Dict[str, Any] = {

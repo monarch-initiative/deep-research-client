@@ -74,6 +74,68 @@ type EdisonTaskResponse = PQATaskResponse | TaskResponseVerbose
 type EdisonResponse = Sequence[EdisonTaskResponse]
 
 
+# A PaperQA citation key with its page range, as Edison writes it inline:
+# "(decker2025c21orf2mutationspoint pages 1-2)". The title part may hold
+# digits (c21orf2), and several keys can share one pair of parentheses.
+_PAPERQA_KEY = re.compile(r"\b([a-z]+\d{4}[a-z0-9]*\s+pages?\s+\d+(?:-\d+)?)", re.IGNORECASE)
+# A bracketed reference such as [PMID:12345678], but not the text of a
+# markdown link, "[Studies published in 2024](https://...)".
+_BRACKETED_REF = re.compile(r"\[([^\]]+)\](?!\()")
+_URL = re.compile(r"https?://[^\s)\]>]+")
+# Punctuation that ends the sentence around a URL rather than the URL itself.
+_URL_TRAILING_PUNCTUATION = ".,;:"
+# The "1. " that numbers an entry in Edison's reference list.
+_REFERENCE_NUMBER = re.compile(r"^\d+\.\s+")
+
+
+def _split_reference_list(references: str) -> list[str]:
+    """Split Edison's reference list into one entry per cited source.
+
+    Edison returns the list as one string of numbered entries separated by
+    blank lines. The numbering is dropped; the rest of each entry is kept.
+
+    Args:
+        references: The ``references`` text of an Edison answer.
+
+    Returns:
+        The entries, in order, without their numbers.
+
+    >>> _split_reference_list(
+    ...     "1. (smith2020a pages 1-2): Smith. A. doi:10.1/a.\\n\\n"
+    ...     "2. (jones2021b pages 3-4): Jones. B. doi:10.1/b."
+    ... )
+    ['(smith2020a pages 1-2): Smith. A. doi:10.1/a.', '(jones2021b pages 3-4): Jones. B. doi:10.1/b.']
+    >>> _split_reference_list("")
+    []
+    """
+    entries = (_REFERENCE_NUMBER.sub("", block.strip()) for block in re.split(r"\n\s*\n", references))
+    return [entry for entry in entries if entry]
+
+
+def _citations_in_text(report_text: str) -> list[str]:
+    """Find the citations a report makes in its own text.
+
+    Picks up PaperQA keys with page ranges, bracketed identifiers, and URLs,
+    in that order, each once.
+
+    Args:
+        report_text: The report's markdown.
+
+    Returns:
+        The citations, without duplicates.
+
+    >>> _citations_in_text(
+    ...     "Cilia (decker2025c21orf2mutationspoint pages 1-2, stadler2024thec pages 1-2). "
+    ...     "[Studies from 2024](https://doi.org/10.1/x) and [PMID:123]; "
+    ...     "see https://doi.org/10.1/x, too."
+    ... )
+    ['decker2025c21orf2mutationspoint pages 1-2', 'stadler2024thec pages 1-2', 'PMID:123', 'https://doi.org/10.1/x']
+    """
+    urls = [url.rstrip(_URL_TRAILING_PUNCTUATION) for url in _URL.findall(report_text)]
+    found = _PAPERQA_KEY.findall(report_text) + _BRACKETED_REF.findall(report_text) + urls
+    return list(dict.fromkeys(citation.strip() for citation in found if citation.strip()))
+
+
 def edison_client_installed() -> bool:
     """Whether the optional ``edison_client`` package can be imported.
 
@@ -562,35 +624,26 @@ class FalconProvider(ResearchProvider):
         return {}
 
     def _extract_citations(self, response: EdisonResponse, report_text: str) -> List[str]:
-        """Extract citations from Edison response.
+        """Extract citations from an Edison response.
 
-        Citations are embedded in the formatted_answer text using various patterns.
+        A verbose response carries Edison's own reference list, one entry per
+        cited source with its authors, title and DOI; that is used when present.
+        Otherwise the citations are read from the report text.
+
+        Args:
+            response: The validated Edison response.
+            report_text: The report's markdown, scanned when there is no list.
+
+        Returns:
+            The citations, without duplicates.
         """
-        # Extract inline citations from the formatted answer text
-        # Look for PaperQA-style citations like (Author2020Title pages 6-8)
-        paperqa_citations = re.findall(r'\(([a-z]+\d{4}[a-z\s]+pages?\s+[\d\-]+)\)', report_text, re.IGNORECASE)
+        from edison_client.models.app import TaskResponseVerbose
 
-        # Look for standard reference patterns like [PMID:12345678], [DOI:10.xxx], [1]
-        standard_refs = re.findall(r'\[([^\]]+)\]', report_text)
-
-        # Look for URL citations
-        url_citations = re.findall(r'https?://[^\s\)]+', report_text)
-
-        # Combine all citation sources
-        all_citations = paperqa_citations + standard_refs + url_citations
-
-        # Remove duplicates while preserving order
-        if all_citations:
-            seen = set()
-            unique_citations = []
-            for citation in all_citations:
-                citation_str = str(citation).strip()
-                if citation_str and citation_str not in seen:
-                    seen.add(citation_str)
-                    unique_citations.append(citation_str)
-            return unique_citations
-
-        return []
+        if response and isinstance(response[0], TaskResponseVerbose):
+            references = self._get_verbose_answer(response[0]).get("references")
+            if isinstance(references, str) and (entries := _split_reference_list(references)):
+                return list(dict.fromkeys(entries))
+        return _citations_in_text(report_text)
 
     def _extract_artifacts(self, client: Any, response: EdisonResponse) -> list[ResearchArtifact]:
         """Fetch artifacts listed in the final Edison environment frame."""

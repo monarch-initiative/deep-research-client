@@ -1,0 +1,174 @@
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"The","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" **","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/gene/1080","title":"CFTR CF transmembrane conductance regulator [Homo sapiens (human)] - Gene","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://medlineplus.gov/genetics/gene/cftr/","title":"CFTR gene: MedlinePlus Genetics","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/gtr/genes/1080/","title":"CFTR CF transmembrane conductance regulator - NCBI - NIH","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/datasets/gene/1080/","title":"CF transmembrane conductance regulator - NCBI - NLM - NIH","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"http://www.ncbi.nlm.nih.gov/sites/entrez?Db=gene&cmd=ShowDetailView&TermToSearch=1080","title":"CFTR CF transmembrane conductance regulator [ Homo sapiens (human) ]","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://ncbi.nlm.nih.gov/books/n/gene/cf/","title":"Cystic Fibrosis","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/sites/entrez?db=gene&cmd=Retrieve&dopt=summary&list_uids=1080","title":"CFTR CF transmembrane conductance regulator [Homo sapiens (human)] - Gene","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/gene?linkname=pubmed_gene_citedinomim&from_uid=1721624","title":"CFTR CF transmembrane conductance regulator [Homo sapiens (human)] - Gene - NCBI","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/gene/1080/ortholog/","title":"CFTR orthologs","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/gene?linkname=pubmed_gene&from_uid=15463888","title":"CFTR CF transmembrane conductance regulator [Homo sapiens (human)] - Gene - NCBI","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://en.wikipedia.org/wiki/Cystic_fibrosis_transmembrane_conductance_regulator","title":"Cystic fibrosis transmembrane conductance regulator - Wikipedia","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.genecards.org/card/CFTR","title":"CFTR gene CF Transmembrane Conductance Regulator","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/nucleotide/NM_000492.4","title":"Homo sapiens CF transmembrane conductance regulator (CFTR), mRNA - Nucleotide","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.ncbi.nlm.nih.gov/kis/ortholog/1080/","title":"CFTR orthologs","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://medlineplus.gov/download/genetics/gene/cftr.pdf","title":"CFTR gene - CF transmembrane conductance regulator","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.alliancegenome.org/gene/HGNC:1884","title":"CFTR | Homo sapiens gene","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://hopkinscf.org/knowledge/cftr/","title":"CFTR - Johns Hopkins Cystic Fibrosis Center","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://genome.ucsc.edu/cgi-bin/hgc?c=chr7&db=hg19&g=refGene&hgsid=1062915_FXwRBe3jXp4Iyv5mostnMJWHkJUK&i=NM_000492&l=117199517&o=117199517&r=117204842","title":"RefSeq Gene CFTR","start_index":0,"end_index":0}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"CF","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"TR","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"**","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" gene","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" enc","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"odes","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" the","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" **","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"c","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"yst","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"ic","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" fibrosis","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" trans","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"mem","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"brane","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" conduct","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"ance","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" regulator","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" (","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"CF","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"TR","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":")","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" protein","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"**,","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" an","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" **","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"ATP","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"-binding","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" cassette","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" (","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"ABC","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":")","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" transporter","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"**","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" that","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" functions","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" as","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" a","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" **","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"chlor","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"ide","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" channel","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"**","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" in","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" epithelial","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" tissues","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":".","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"[1]","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"[2]","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" It","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" helps","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" control","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" **","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"ion","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" and","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" water","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" transport","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"**","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" across","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" cell","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":" membranes","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":".","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"[1]","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"[3]","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"stop"}]}
+
+data: {"id":"gen-0000000000-recordedOpenRouterRun","object":"chat.completion.chunk","created":1797007230,"model":"perplexity/sonar","provider":"Perplexity","service_tier":null,"choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"stop"}],"usage":{"prompt_tokens":15,"completion_tokens":77,"total_tokens":92,"cost":0.00509,"is_byok":false,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"audio_tokens":0,"video_tokens":0},"cost_details":{"upstream_inference_cost":0.00509,"upstream_inference_prompt_cost":0.000015,"upstream_inference_completions_cost":0.005075},"completion_tokens_details":{"reasoning_tokens":0,"image_tokens":0,"audio_tokens":0}}}
+
+data: [DONE]
+

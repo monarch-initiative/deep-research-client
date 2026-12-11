@@ -52,13 +52,18 @@ deep-research-client research "ML developments" --provider openai \
 
 ### OpenRouter
 
+OpenRouter has a provider of its own, so it needs no `--base-url`:
+
 ```bash
 export OPENROUTER_API_KEY="your-key"
 
-deep-research-client research "Technology review" --provider openai \
-  --base-url https://openrouter.ai/api/v1 \
-  --api-key-env OPENROUTER_API_KEY
+deep-research-client research "Technology review" --provider openrouter
 ```
+
+See [OpenRouter](../reference/providers.md#openrouter) in the provider
+reference. Pointing the `openai` provider at OpenRouter fails with its default
+model: OpenRouter answers that `o3-deep-research-2025-06-26` is no longer
+served there (checked 2026-12-11).
 
 ## Python API
 

@@ -75,6 +75,7 @@ PROVIDER_CLASS_PATHS: dict[str, tuple[str, str]] = {
     "biomni": ("deep_research_client.providers.biomni", "BiomniProvider"),
     "tooluniverse": ("deep_research_client.providers.tooluniverse", "ToolUniverseProvider"),
     "unsloth": ("deep_research_client.providers.unsloth", "UnslothProvider"),
+    "openrouter": ("deep_research_client.providers.openrouter", "OpenRouterProvider"),
     "deeper_med": ("deep_research_client.providers.deeper_med", "DeeperMedProvider"),
     "toxindex": ("deep_research_client.providers.toxindex", "ToxIndexProvider"),
     "rss_agent": ("deep_research_client.providers.rss_agent", "RssAgentProvider"),
@@ -188,6 +189,17 @@ class DeepResearchClient:
                 enabled=True
             )
             self.registry.register(self._create_provider("perplexity", config))
+
+        # OpenRouter provider - any model OpenRouter serves, through one key.
+        openrouter_key = os.getenv("OPENROUTER_API_KEY")
+        if openrouter_key:
+            openrouter_config = ProviderConfig(
+                name="openrouter",
+                api_key=openrouter_key,
+                base_url=os.getenv("OPENROUTER_BASE_URL"),
+                enabled=True,
+            )
+            self.registry.register(self._create_provider("openrouter", openrouter_config))
 
         # Consensus provider
         consensus_key = os.getenv("CONSENSUS_API_KEY")

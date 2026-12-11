@@ -4,11 +4,11 @@
 
 # deep-research-client
 
-A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, Consensus Academic Search, Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, Biomni (biomedical co-scientist), and ToxIndex (toxicology document search and Sage conversation retrieval).
+A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, OpenRouter (any model it serves), Consensus Academic Search, Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, Biomni (biomedical co-scientist), and ToxIndex (toxicology document search and Sage conversation retrieval).
 
 ## Features
 
-- 🔍 **Multiple Providers**: Support for OpenAI Deep Research, Edison Scientific, Asta, Perplexity AI, Consensus, Cyberian (agent-based), OpenScientist (autonomous), Claude Code (local CLI), Claude Managed Agents (hosted sandbox), Google Antigravity (local CLI), Unsloth Studio (local open models), and Biomni (biomedical co-scientist)
+- 🔍 **Multiple Providers**: Support for OpenAI Deep Research, Edison Scientific, Asta, Perplexity AI, Consensus, Cyberian (agent-based), OpenScientist (autonomous), Claude Code (local CLI), Claude Managed Agents (hosted sandbox), Google Antigravity (local CLI), Unsloth Studio (local open models), OpenRouter (any model it serves), and Biomni (biomedical co-scientist)
 - 📚 **Rich Output**: Returns comprehensive markdown reports with citations
 - 💾 **Smart Caching**: File-based caching to avoid expensive re-queries
 - 🔧 **Simple Configuration**: Auto-detects providers from environment variables
@@ -65,6 +65,9 @@ export ASTA_API_KEY="your-asta-key"
 
 # For Perplexity AI
 export PERPLEXITY_API_KEY="your-perplexity-key"
+
+# For OpenRouter (any model it serves, through one key)
+export OPENROUTER_API_KEY="sk-or-v1-..."
 
 # For Consensus AI (requires application approval)
 export CONSENSUS_API_KEY="your-consensus-key"
@@ -667,15 +670,16 @@ deep-research-client research "ML developments" --provider openai \
   --base-url http://localhost:4000 \
   --api-key-env LITELLM_API_KEY
 
-# OpenRouter
-deep-research-client research "Technology review" --provider openai \
-  --base-url https://openrouter.ai/api/v1 \
-  --api-key-env OPENROUTER_API_KEY
-
 # Custom proxy with default OPENAI_API_KEY
 deep-research-client research "Research query" --provider openai \
   --base-url https://api.example.com
 ```
+
+OpenRouter is not reached this way: it has a provider of its own
+(`--provider openrouter`, see
+[the provider reference](docs/reference/providers.md#openrouter)). The
+`openai` provider's default model, `o3-deep-research-2025-06-26`, is no longer
+served by OpenRouter.
 
 ### Proxy Configuration Options
 
@@ -1092,6 +1096,10 @@ deep-research-client research "AI trends" --provider openai --model o4-mini
 | **Perplexity** | `sonar-deep-research` | deep, deep-research, sdr | 💰💰💰 | 🐌 | 200K | Comprehensive with real-time data |
 | **Perplexity** | `sonar-pro` | pro, sp | 💰💰 | ⏳ | 200K | Fast with good quality |
 | **Perplexity** | `sonar` | basic, fast, s | 💰 | ⚡ | 100K | Fastest, budget-friendly |
+| **OpenRouter** | `perplexity/sonar-deep-research` | or-deep, or-sdr | 💰💰💰 | 🐌 | 128K | Sonar Deep Research on an OpenRouter account |
+| **OpenRouter** | `perplexity/sonar-pro` | or-pro | 💰💰 | ⏳ | 200K | Faster, one round of searching |
+| **OpenRouter** | `perplexity/sonar` | or-fast | 💰 | ⚡ | 127K | Short cited answer in seconds |
+| **OpenRouter** | any other model ID | – | varies | varies | varies | Any model, with OpenRouter's web search added |
 | **Edison** | `Edison Scientific Literature` | falcon, edison, eds, science | 💰💰💰 | 🐌 | - | Scientific literature focus |
 | **Consensus** | `Consensus Academic Search` | consensus, academic, papers, c | 💰 | ⚡ | - | Peer-reviewed papers only |
 
@@ -1196,6 +1204,7 @@ deep-research-client research "simple question" --provider perplexity --model so
 | Consensus | `CONSENSUS_API_KEY` | Consensus Academic Search | Peer-reviewed academic papers, evidence-based research |
 | OpenScientist | `OPENSCIENTIST_API_KEY` | openscientist-autonomous | Iterative hypothesis-driven research, PubMed PMID citations, preserves useful artifacts |
 | ToolUniverse | `TOOLUNIVERSE_API_KEY` or `OPENAI_API_KEY` + optional extra | tooluniverse-coscientist | Local co-scientist, scientific database tools, hypothesis investigation and Python execution |
+| OpenRouter | `OPENROUTER_API_KEY` | perplexity/sonar-deep-research by default; any OpenRouter model ID | One key for several hundred models; web search added to models that have none; see the [provider reference](docs/reference/providers.md#openrouter) |
 | Unsloth Studio | `UNSLOTH_API_KEY` (key made in a local Studio) | unsloth-studio-research | Web research on a local, open model through Studio's Deep Research; see the [provider reference](docs/reference/providers.md#unsloth-studio-local-models) |
 | RSS Agent | `RSS_AGENT_DIR` (local rss_agent_claude checkout) | rss-agent-digest | Ranked digest of recent papers from RSS feeds, Crossref and bioRxiv, scored by Claude against your interests |
 

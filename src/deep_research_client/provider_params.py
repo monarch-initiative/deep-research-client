@@ -1153,6 +1153,57 @@ class UnslothParams(BaseProviderParams):
         return value
 
 
+class OpenRouterParams(BaseProviderParams):
+    """Parameters for the OpenRouter provider.
+
+    ``model`` is any OpenRouter model ID (``anthropic/claude-sonnet-5.5``),
+    not only the ones with a model card. The harmonized ``allowed_domains``
+    is honoured for every model that searches: through the ``web`` plugin, or
+    through a Perplexity model's own domain filter.
+    """
+
+    web_search: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Whether to add OpenRouter's web plugin, which searches and hands "
+            "the model the results. Unset: on for every model except "
+            "Perplexity's, which search by themselves. false: the model "
+            "answers from memory, with no sources. true on a Perplexity model "
+            "runs a second search beside its own, and the two sets of sources "
+            "share one list, so the report's [n] markers no longer number "
+            "into it reliably."
+        ),
+    )
+    search_engine: Optional[str] = Field(
+        default=None,
+        description=(
+            "Search engine for the web plugin (e.g. 'native', 'exa', "
+            "'parallel'). Unset: OpenRouter chooses, using the model host's "
+            "own search where it has one"
+        ),
+    )
+    max_results: Optional[int] = Field(
+        default=None, ge=1, le=100,
+        description="How many search results the web plugin gives the model (OpenRouter's default is 5)",
+    )
+    blocked_domains: List[str] = Field(
+        default_factory=list,
+        description="Domains the search must not return results from",
+    )
+    reasoning_effort: Optional[Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]] = Field(
+        default=None,
+        description="Reasoning effort, for models that take one. Unset: the model's default",
+    )
+    temperature: Optional[float] = Field(
+        default=None, ge=0.0, le=2.0,
+        description="Temperature for response generation. Unset: the model's default",
+    )
+    max_tokens: Optional[int] = Field(
+        default=None, gt=0,
+        description="Maximum tokens in the response. Unset: the model's default",
+    )
+
+
 # Registry mapping provider names to their parameter models
 PROVIDER_PARAMS_REGISTRY: dict[str, Type[BaseProviderParams]] = {
     "perplexity": PerplexityParams,
@@ -1169,6 +1220,7 @@ PROVIDER_PARAMS_REGISTRY: dict[str, Type[BaseProviderParams]] = {
     "biomni": BiomniParams,
     "tooluniverse": ToolUniverseParams,
     "unsloth": UnslothParams,
+    "openrouter": OpenRouterParams,
     "deeper_med": DeeperMedParams,
     "toxindex": ToxIndexParams,
     "rss_agent": RssAgentParams,

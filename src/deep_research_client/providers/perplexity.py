@@ -1,19 +1,18 @@
 """Perplexity AI provider."""
 
-import json
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import AsyncIterator, List, Optional, Dict, Any
 
 import httpx
 
 from . import ResearchProvider
+from ._chat_stream import ChatStreamState, read_chat_stream, report_from, strip_think
 from ..exceptions import (
     ProviderError,
     ProviderNotConfiguredError,
     ProviderTimeoutError,
-    ProviderTransientError,
 )
 from ..models import ResearchResult, ProviderConfig
 from ..provider_params import PerplexityParams
@@ -28,185 +27,45 @@ logger = logging.getLogger(__name__)
 #: not the whole run.
 _DEFAULT_READ_TIMEOUT = 600
 
-_THINK_BLOCK = re.compile(r"\A\s*<think>.*?</think>\s*", re.DOTALL)
-
 
 @dataclass
-class _StreamState:
-    """What has been gathered from a Perplexity event stream so far."""
+class _StreamState(ChatStreamState):
+    """What has been gathered from a Perplexity event stream so far.
 
-    content: str = ""
-    citations: List[Any] = field(default_factory=list)
-    search_results: List[Any] = field(default_factory=list)
-    finish_reason: Optional[str] = None
+    Perplexity is inconsistent about chunk shape -- some streams repeat the
+    whole answer so far in every chunk, others send true deltas -- so deltas
+    are read as possibly cumulative (see :meth:`ChatStreamState.add_line`).
 
-    def add_line(self, line: str) -> None:
-        """Fold one server-sent-event line into the state.
+    >>> state = _StreamState()
+    >>> for text in ["Hel", "Hello"]:
+    ...     state.add_line('data: {"choices": [{"delta": {"content": "%s"}}]}' % text)
+    >>> state.content
+    'Hello'
+    >>> _StreamState().add_line('data: {"error": {"message": "quota exceeded"}}')
+    Traceback (most recent call last):
+    ...
+    ValueError: Perplexity sent an error event: quota exceeded
+    """
 
-        Perplexity is inconsistent about chunk shape: some streams repeat the
-        whole answer so far in every chunk, others send true deltas. So keep
-        the longest full ``message.content`` seen, and append ``delta.content``
-        only when it is not itself the accumulated text plus more.
-
-        >>> state = _StreamState()
-        >>> for text in ["Hel", "lo"]:
-        ...     state.add_line('data: {"choices": [{"delta": {"content": "%s"}}]}' % text)
-        >>> state.content
-        'Hello'
-        >>> state = _StreamState()
-        >>> for text in ["Hel", "Hello"]:
-        ...     state.add_line('data: {"choices": [{"delta": {"content": "%s"}}]}' % text)
-        >>> state.content
-        'Hello'
-        >>> state.add_line("data: [DONE]")
-        >>> state.content
-        'Hello'
-        >>> state.finish_reason is None
-        True
-        >>> state.add_line('data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}')
-        >>> state.finish_reason
-        'stop'
-
-        An error the server sends as an event, after a 200 response, is raised
-        with its own message rather than ignored:
-
-        >>> _StreamState().add_line('data: {"error": {"message": "quota exceeded"}}')
-        Traceback (most recent call last):
-        ...
-        ValueError: Perplexity sent an error event: quota exceeded
-        """
-        if not line.startswith("data:"):
-            return
-        body = line[len("data:"):].strip()
-        if not body or body == "[DONE]":
-            return
-        try:
-            chunk = json.loads(body)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Unreadable Perplexity stream line: {body[:200]!r}") from e
-
-        error = chunk.get("error")
-        if error:
-            message = error.get("message", error) if isinstance(error, dict) else error
-            raise ValueError(f"Perplexity sent an error event: {str(message)[:200]}")
-
-        # Citations and search results arrive on intermediate chunks, and the
-        # final chunk does not always repeat them.
-        if chunk.get("citations"):
-            self.citations = chunk["citations"]
-        if chunk.get("search_results"):
-            self.search_results = chunk["search_results"]
-
-        choices = chunk.get("choices") or []
-        if not choices:
-            return
-        choice = choices[0]
-        if choice.get("finish_reason"):
-            self.finish_reason = choice["finish_reason"]
-        message = (choice.get("message") or {}).get("content")
-        if message:
-            if len(message) > len(self.content):
-                self.content = message
-            return
-        delta = (choice.get("delta") or {}).get("content")
-        if delta:
-            # Deliberate trade-off: in a true-delta stream, a delta that happens
-            # to begin with all the text so far is read as cumulative and the
-            # earlier text is replaced. That needs the accumulated text to be a
-            # prefix of the next piece, which is only plausible in the first
-            # chunk or two (e.g. content "#" then delta "# Report").
-            if self.content and delta.startswith(self.content):
-                self.content = delta
-            else:
-                self.content += delta
+    label: str = "Perplexity"
+    cumulative_deltas: bool = True
 
 
 async def _read_stream(lines: AsyncIterator[str]) -> _StreamState:
-    """Consume a Perplexity event stream line by line.
-
-    The body is never buffered whole: cumulative streams can run to hundreds
-    of megabytes for a report of a few tens of kilobytes. The server sometimes
-    resets the connection just after the report is complete, so a dropped
-    connection is tolerated once the final chunk (the one carrying a
-    ``finish_reason``) has arrived. A drop before that means the report is
-    incomplete, and the error is raised rather than returning a partial report.
-    The same holds for a stream that ends cleanly without its final chunk --
-    a proxy closing gracefully, say -- which raises too. Both are raised as
-    :class:`ProviderTransientError`, since running the request again may well
-    succeed, and say how much had arrived. A final chunk whose
-    ``finish_reason`` is anything but ``"stop"`` (``"length"`` when the model
-    ran out of output tokens) also means the report was cut short.
-    """
-    state = _StreamState()
-    try:
-        async for line in lines:
-            state.add_line(line)
-    except (httpx.RemoteProtocolError, httpx.ReadError) as e:
-        if state.finish_reason is None:
-            raise ProviderTransientError(
-                "perplexity",
-                f"connection dropped after {len(state.content)} characters, "
-                f"before the final chunk ({e})",
-            ) from e
-        logger.warning(
-            f"Perplexity stream ended abruptly after the final chunk "
-            f"(finish_reason={state.finish_reason!r}, {len(state.content)} characters); "
-            f"keeping the report ({e})"
-        )
-    if state.finish_reason is None:
-        raise ProviderTransientError(
-            "perplexity",
-            f"stream ended after {len(state.content)} characters without its "
-            f"final chunk; the report is incomplete",
-        )
-    if state.finish_reason != "stop":
-        raise ValueError(
-            f"Perplexity stopped with finish_reason={state.finish_reason!r} after "
-            f"{len(state.content)} characters; the report is incomplete"
-        )
-    return state
+    """Consume a Perplexity event stream; see :func:`read_chat_stream`."""
+    return await read_chat_stream(lines, _StreamState(), "perplexity")
 
 
-def _strip_think(content: str) -> str:
-    """Remove a leading ``<think>...</think>`` reasoning block.
-
-    >>> _strip_think("<think>\\nplanning\\n</think>\\n\\n# Report")
-    '# Report'
-    >>> _strip_think("# Report mentioning <think>tags</think>")
-    '# Report mentioning <think>tags</think>'
-    """
-    return _THINK_BLOCK.sub("", content, count=1)
+_strip_think = strip_think
 
 
 def _report_from(content: str) -> str:
-    """Turn streamed content into the report, refusing reasoning-only output.
-
-    A reasoning model writes a ``<think>`` block before the report. If the
-    stream stops inside that block (a token limit hit while reasoning, say),
-    or nothing follows it, there is no report, and returning the reasoning
-    as one would pass off an unfinished run as a finished one.
+    """Turn streamed content into the report; see :func:`report_from`.
 
     >>> _report_from("<think>plan</think>\\n# Report")
     '# Report'
-    >>> _report_from("<think>still planning")
-    Traceback (most recent call last):
-    ...
-    ValueError: Perplexity response ended inside its <think> reasoning block; no report was written
-    >>> _report_from("<think>plan</think>\\n")
-    Traceback (most recent call last):
-    ...
-    ValueError: Perplexity response contained only a <think> reasoning block; no report was written
     """
-    report = _strip_think(content)
-    if report.lstrip().startswith("<think>") and "</think>" not in report:
-        raise ValueError(
-            "Perplexity response ended inside its <think> reasoning block; no report was written"
-        )
-    if not report.strip():
-        raise ValueError(
-            "Perplexity response contained only a <think> reasoning block; no report was written"
-        )
-    return report
+    return report_from(content, "Perplexity")
 
 
 def _titled_citations(citations: List[Any], search_results: List[Any]) -> List[Any]:

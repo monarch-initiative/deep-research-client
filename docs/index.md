@@ -40,6 +40,7 @@ uvx deep-research-client research "Analyze recent advances in solid-state batter
 |----------|----------|-------|
 | [OpenAI](reference/providers.md#openai-deep-research) | Comprehensive reports | Slow |
 | [Perplexity](reference/providers.md#perplexity-ai) | General web research | Fast-Slow |
+| [OpenRouter](reference/providers.md#openrouter) | Any model OpenRouter serves, one key | Fast-Slow |
 | [Edison](reference/providers.md#edison-scientific-falcon) | Scientific literature | Slow |
 | [Consensus](reference/providers.md#consensus) | Academic papers | Fast |
 | [Cyberian](reference/providers.md#cyberian-agent-based) | Agent-based deep research | Very Slow |

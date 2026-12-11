@@ -1302,6 +1302,78 @@ def create_unsloth_model_cards() -> ProviderModelCards:
     )
 
 
+def create_openrouter_model_cards() -> ProviderModelCards:
+    """Create model cards for the OpenRouter provider.
+
+    OpenRouter serves several hundred models and the list changes weekly, so
+    these cards cover only the default and two cheaper models of the same
+    family. Any other OpenRouter model ID is passed through as given.
+    """
+
+    def card(
+        name: str, display_name: str, description: str, cost: CostLevel,
+        time: TimeEstimate, aliases: List[str], context_window: int, pricing_notes: str,
+    ) -> ModelCard:
+        """Build one Sonar-through-OpenRouter card; they differ only in these."""
+        return ModelCard(
+            name=name,
+            display_name=display_name,
+            description=description,
+            cost_level=cost,
+            time_estimate=time,
+            capabilities=[
+                ResearchCapability.web_search,
+                ResearchCapability.real_time_data,
+                ResearchCapability.citation_tracking,
+                ResearchCapability.evidence_synthesis,
+            ],
+            archetype=ProviderArchetype.synthesizer,
+            resources=[ResearchResource.general_web],
+            aliases=aliases,
+            context_window=context_window,
+            pricing_notes=pricing_notes,
+            use_cases=[
+                "Research reports billed to an OpenRouter account",
+                "Comparing models on the same question through one key",
+            ],
+            limitations=[
+                "Only these three models have cards; any other OpenRouter model ID "
+                "works but is not listed, and gets OpenRouter's web search plugin "
+                "rather than a search of its own",
+                "The report's model field names the model OpenRouter says answered",
+            ],
+        )
+
+    cards = [
+        card(
+            "perplexity/sonar-deep-research", "Perplexity Sonar Deep Research (via OpenRouter)",
+            "Perplexity's multi-step research model, reached through OpenRouter. "
+            "It searches repeatedly, reads the sources, and writes a cited report.",
+            CostLevel.HIGH, TimeEstimate.SLOW, ["or-deep", "or-sdr"], 128000,
+            "Billed by OpenRouter per token, per search and per reasoning token",
+        ),
+        card(
+            "perplexity/sonar-pro", "Perplexity Sonar Pro (via OpenRouter)",
+            "Perplexity's faster search model, reached through OpenRouter: one "
+            "round of searching and a cited answer.",
+            CostLevel.MEDIUM, TimeEstimate.MEDIUM, ["or-pro"], 200000,
+            "Billed by OpenRouter per token and per search",
+        ),
+        card(
+            "perplexity/sonar", "Perplexity Sonar (via OpenRouter)",
+            "Perplexity's lightest search model, reached through OpenRouter: a "
+            "short cited answer in seconds.",
+            CostLevel.LOW, TimeEstimate.FAST, ["or-fast"], 127072,
+            "Billed by OpenRouter per token and per search; about half a cent a question",
+        ),
+    ]
+    return ProviderModelCards(
+        provider_name="openrouter",
+        default_model=cards[0].name,
+        models={c.name: c for c in cards},
+    )
+
+
 # Registry of all provider model cards. Defined here, after every factory, so
 # each provider is registered in exactly one place.
 PROVIDER_MODEL_CARDS: Dict[str, ProviderModelCards] = {
@@ -1320,5 +1392,6 @@ PROVIDER_MODEL_CARDS: Dict[str, ProviderModelCards] = {
     "biomni": create_biomni_model_cards(),
     "tooluniverse": create_tooluniverse_model_cards(),
     "unsloth": create_unsloth_model_cards(),
+    "openrouter": create_openrouter_model_cards(),
     "rss_agent": create_rss_agent_model_cards(),
 }

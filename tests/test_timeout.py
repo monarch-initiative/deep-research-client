@@ -92,6 +92,7 @@ TIMEOUT_TABLE: dict[str, bool] = {
     "biomni": True,
     "toxindex": True,
     "unsloth": True,
+    "openrouter": True,
     "mock": True,
     "tooluniverse": False,
     "deeper_med": False,

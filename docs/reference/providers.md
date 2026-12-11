@@ -8,6 +8,7 @@ Complete reference for all supported research providers.
 |----------|--------------|-----------|-------|
 | OpenAI | `OPENAI_API_KEY` | Most comprehensive | Slow |
 | Perplexity | `PERPLEXITY_API_KEY` | Real-time web, multiple speeds | Fast-Slow |
+| OpenRouter | `OPENROUTER_API_KEY` | Any model OpenRouter serves, through one key | Fast-Slow |
 | Edison | `EDISON_API_KEY` + `edison` extra | Scientific literature | Slow |
 | Asta | `ASTA_API_KEY` | Semantic Scholar-scale literature retrieval + snippets | Fast |
 | Consensus | `CONSENSUS_API_KEY` | Academic papers | Fast |
@@ -62,6 +63,7 @@ and the value is recorded in the report's `provider_config.timeout`.
 |----------|-------------------------|---------|
 | OpenAI | Read timeout on each HTTP request. Deep Research is one blocking request, so in practice how long to wait for the report | 600 s |
 | Perplexity | Longest gap between streamed chunks, not the whole run | 600 s |
+| OpenRouter | How long the whole run may take, from sending the question to the last chunk of the answer | 1800 s |
 | Edison (Falcon) | How long to wait for the task before cancelling it (`EdisonTaskTimeoutError`) | 2400 s |
 | Asta | Read timeout on each HTTP request | 180 s |
 | Consensus | Read timeout on each HTTP request | 600 s |
@@ -171,6 +173,132 @@ params = PerplexityParams(
 - **Context Window**: 100K-200K tokens
 - **Capabilities**: Real-time web search, recent data
 - **Streaming**: responses are streamed, so a `sonar-deep-research` run that takes 5–8 minutes is not cut off by a proxy that closes idle connections (Claude Code cloud sessions do this at about 300 s). `ProviderConfig.timeout` (600 s by default) is the longest gap allowed between streamed chunks, not a cap on the whole run. A leading `<think>…</think>` block is removed from the report. A connection drop is tolerated only after the final chunk has arrived; a drop part-way through, or a response that is only reasoning, raises an error rather than returning a partial report.
+
+---
+
+## OpenRouter
+
+[OpenRouter](https://openrouter.ai) serves several hundred models from many
+companies behind one API and one key. This provider sends the question to the
+model you choose and returns its answer with the web sources OpenRouter
+reports for it.
+
+### Setup
+
+```bash
+export OPENROUTER_API_KEY="sk-or-v1-..."
+# Optional: a different API root. Default https://openrouter.ai/api/v1
+# export OPENROUTER_BASE_URL="https://openrouter.ai/api/v1"
+```
+
+```bash
+deep-research-client providers --check --provider openrouter
+deep-research-client research "What is the role of LRRK2 in Parkinson disease?" \
+  --provider openrouter
+```
+
+`providers --check` makes two calls that cost nothing: one shows the key is
+accepted and how much of the key's own spending limit is left, the other reads
+the account's balance. It reports `NO CAPACITY` when either has run out, and
+`OK (capacity unverified)` for a key that is accepted but may not read the
+balance.
+
+### Models
+
+| Model | Aliases | Description |
+|-------|---------|-------------|
+| `perplexity/sonar-deep-research` | or-deep, or-sdr | Default. Multi-step research, a cited report in minutes |
+| `perplexity/sonar-pro` | or-pro | One round of searching |
+| `perplexity/sonar` | or-fast | Short cited answer in seconds, about half a cent |
+| any other OpenRouter model ID | – | Passed through as given, e.g. `--model anthropic/claude-sonnet-5.5` |
+
+Only the three models above have model cards, because OpenRouter's list
+changes weekly; `deep-research-client models --provider openrouter` shows
+those three. The full list is at <https://openrouter.ai/models>.
+
+### Where the web search comes from
+
+It depends on the model, and the provider handles the difference:
+
+- **Perplexity models** (`perplexity/...`) search by themselves. They are sent
+  as they are.
+- **Every other model** gets OpenRouter's `web` plugin, which runs a search
+  and gives the model the results. OpenRouter bills each search on top of the
+  model's tokens. Without the plugin a general model answers from memory and
+  cites nothing, so it is on unless you pass `--param web_search=false`.
+
+### Parameters
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `web_search` | unset | Unset: the plugin is added for every model except Perplexity's. `false`: no plugin; a general model answers from memory with no sources. `true` on a Perplexity model runs a second search beside its own, and the report's `[n]` markers then no longer number reliably into the source list |
+| `allowed_domains` | none | Only search these domains. Sent as the plugin's `include_domains`, or as a Perplexity model's own `search_domain_filter` |
+| `blocked_domains` | none | Never return results from these domains (`exclude_domains`, or `-domain` entries in `search_domain_filter`) |
+| `search_engine` | unset | Search engine for the plugin (`native`, `exa`, `parallel`, ...). Unset: OpenRouter chooses |
+| `max_results` | unset | How many results the plugin gives the model (OpenRouter's default is 5) |
+| `reasoning_effort` | unset | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, for models that take one |
+| `temperature`, `max_tokens` | unset | Sent only when set, since not every model accepts them |
+
+A search setting with no search to apply to is refused before anything is
+sent, rather than dropped: `allowed_domains` with `web_search=false` on a
+general model, or `max_results` on a Perplexity model, which has no plugin.
+
+```bash
+deep-research-client research "CFTR modulators in cystic fibrosis" \
+  --provider openrouter --model anthropic/claude-sonnet-5.5 \
+  --param allowed_domains=ncbi.nlm.nih.gov,nature.com --param max_results=10
+```
+
+```python
+from deep_research_client.provider_params import OpenRouterParams
+
+params = OpenRouterParams(
+    model="perplexity/sonar-pro",
+    allowed_domains=["ncbi.nlm.nih.gov"],
+    blocked_domains=["reddit.com"],
+)
+```
+
+### What a report records
+
+- `model`: the model OpenRouter says answered. For a routed request such as
+  `openrouter/auto` this is the model that was picked, not the one asked for.
+- `provider_job_id`: OpenRouter's generation ID (`gen-...`), which finds the
+  request in the account's activity log.
+- `run_metadata`: `usage` as OpenRouter reported it, including `cost` in US
+  dollars; `upstream_provider`, the company that hosted the model for this
+  request; and `web_search`, whether a search was available to the model.
+
+### Characteristics
+
+- **Cost**: whatever OpenRouter charges for the model, plus searches; recorded
+  per report in `run_metadata.usage.cost`
+- **Speed**: seconds to minutes, depending on the model
+- **Citations**: the sources OpenRouter attaches to the answer, in the order
+  it sends them. For Perplexity models a report's `[n]` markers number into
+  that list. Other models name their sources inline in whatever style the
+  model chooses
+- **Streaming**: the answer is streamed and read by the same code as
+  Perplexity's. A stream that ends before its final chunk raises an error
+  rather than returning a partial report, a leading `<think>…</think>` block
+  is removed, and an error OpenRouter sends partway through (a spent balance,
+  a rate limit) is raised as the same typed error a refused request would be,
+  so `--fallback` treats both alike
+
+### Limitations
+
+- A general model with the web plugin answers from a handful of search
+  results. That is a cited answer, not the many-step research the Deep
+  Research models do
+- Domain filters are applied by whichever search engine OpenRouter uses for
+  the model. `allowed_domains` was checked live on Perplexity, Anthropic,
+  OpenAI and Google models, and every source came from the allowed domain.
+  `blocked_domains`, and both lists together, were checked on Perplexity
+  models and on the Exa engine. Some engines take only one of the two lists
+  (Anthropic's own search is one); the request is then refused and the error
+  gives that reason
+- The `--base-url` and `--api-key-env` options apply to the `openai` provider
+  only; use `OPENROUTER_API_KEY` and `OPENROUTER_BASE_URL` here
 
 ---
 

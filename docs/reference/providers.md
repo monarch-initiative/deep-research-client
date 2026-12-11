@@ -191,6 +191,10 @@ export OPENROUTER_API_KEY="sk-or-v1-..."
 # export OPENROUTER_BASE_URL="https://openrouter.ai/api/v1"
 ```
 
+The key is sent to whatever host `OPENROUTER_BASE_URL` names, as with
+`--base-url` for the `openai` provider, so set it only to a host you would
+give the key to.
+
 ```bash
 deep-research-client providers --check --provider openrouter
 deep-research-client research "What is the role of LRRK2 in Parkinson disease?" \

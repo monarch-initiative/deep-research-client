@@ -227,6 +227,11 @@ It depends on the model, and the provider handles the difference:
   model's tokens. Without the plugin a general model answers from memory and
   cites nothing, so it is on unless you pass `--param web_search=false`.
 
+A model ID ending in `:online` is OpenRouter's shorthand for the same plugin.
+Using one here still runs a single search (checked live), and the parameters
+below apply to it. `web_search=false` with an `:online` model is refused,
+since the suffix would search anyway.
+
 ### Parameters
 
 | Parameter | Default | Meaning |

@@ -165,6 +165,7 @@ def test_a_stream_cut_short_is_an_error_not_a_short_report():
               "include_domains": ["nih.gov"], "exclude_domains": ["reddit.com"]}],
             None,
         ),
+        (f"{GENERAL_MODEL}:online", {"max_results": 2}, [{"id": "web", "max_results": 2}], None),
         ("perplexity/sonar", {"allowed_domains": ["nih.gov"]}, None, ["nih.gov"]),
         ("perplexity/sonar", {"web_search": False, "blocked_domains": ["reddit.com"]}, None, ["-reddit.com"]),
         (
@@ -174,7 +175,7 @@ def test_a_stream_cut_short_is_an_error_not_a_short_report():
     ],
     ids=[
         "sonar-searches-itself", "general-model-gets-plugin", "plugin-off",
-        "plugin-carries-settings", "sonar-own-filter", "sonar-filter-survives-plugin-off",
+        "plugin-carries-settings", "online-suffix-one-plugin-entry", "sonar-own-filter", "sonar-filter-survives-plugin-off",
         "sonar-with-plugin-forced",
     ],
 )
@@ -200,6 +201,12 @@ def test_a_search_setting_with_no_search_to_apply_to_is_refused(model, params, n
     """Dropping it silently would record a filter in the report that filtered nothing."""
     with pytest.raises(ValueError, match=f"{named} needs web search"):
         build_payload(model, QUESTION, OpenRouterParams(**params))
+
+
+def test_search_cannot_be_turned_off_for_an_online_model():
+    """The suffix searches whatever the plugin list says, so the two disagree."""
+    with pytest.raises(ValueError, match="web_search=false cannot apply"):
+        build_payload(f"{GENERAL_MODEL}:online", QUESTION, OpenRouterParams(web_search=False))
 
 
 def test_cli_style_params_are_coerced():

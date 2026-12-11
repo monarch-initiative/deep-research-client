@@ -221,6 +221,16 @@ def build_payload(model: str, query: str, params: OpenRouterParams) -> Dict[str,
     >>> build_payload("perplexity/sonar", "q", OpenRouterParams(reasoning_effort="high"))["reasoning"]
     {'effort': 'high'}
 
+    A model ID ending in ``:online`` is OpenRouter's shorthand for the same
+    plugin. Sending both runs one search, not two, and the plugin entry is
+    what carries the settings (checked live, 2026-12-11), so such a model is
+    treated like any other. Turning the search off for one is a contradiction:
+
+    >>> build_payload("openai/gpt-5-nano:online", "q", OpenRouterParams(web_search=False))
+    Traceback (most recent call last):
+    ...
+    ValueError: web_search=false cannot apply to openai/gpt-5-nano:online: the :online suffix asks OpenRouter to search; drop the suffix
+
     A filter with nothing to filter is an error:
 
     >>> build_payload("anthropic/claude-sonnet-5.5", "q", OpenRouterParams(
@@ -229,6 +239,11 @@ def build_payload(model: str, query: str, params: OpenRouterParams) -> Dict[str,
     ...
     ValueError: allowed_domains needs web search, which web_search=false turned off for anthropic/claude-sonnet-5.5
     """
+    if model.endswith(":online") and params.web_search is False:
+        raise ValueError(
+            f"web_search=false cannot apply to {model}: the :online suffix asks "
+            f"OpenRouter to search; drop the suffix"
+        )
     native = searches_natively(model)
     use_plugin = params.web_search if params.web_search is not None else not native
 

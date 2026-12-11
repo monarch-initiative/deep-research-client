@@ -381,9 +381,10 @@ class OpenRouterProvider(ResearchProvider):
         ``GET /key`` proves the key is accepted and shows what is left of the
         key's own spending limit, if it has one. ``GET /credits`` shows the
         account's balance. A run needs room under both, so capacity is
-        reported as verified only when both were read. A key that is accepted
-        but may not read the balance is reachable, with capacity unverified
-        unless its own limit is already spent.
+        reported as verified only when both were read. Once the key is
+        accepted, a balance that cannot be read -- refused, dropped, or not in
+        the documented shape -- leaves the provider reachable with capacity
+        unverified, unless the key's own limit is already spent.
 
         Returns:
             Health record for this provider
@@ -399,17 +400,33 @@ class OpenRouterProvider(ResearchProvider):
             response = await client.get(f"{self.base_url}/{path}", headers=self._headers())
             if response.is_error:
                 raise openrouter_error(self.name, response.status_code, self._error_body(response))
-            return response.json()["data"]
+            # An answer that is not the documented shape is reported like any
+            # other failed probe: `providers --check` covers every provider,
+            # and one odd answer must not end the whole listing.
+            try:
+                data = response.json()["data"]
+            except (ValueError, KeyError, TypeError) as e:
+                raise ProviderError(self.name, f"unreadable answer from /{path}") from e
+            if not isinstance(data, dict):
+                raise ProviderError(self.name, f"unreadable answer from /{path}")
+            return data
 
         balance: Optional[float] = None
         try:
             async with httpx.AsyncClient(timeout=_PROBE_TIMEOUT) as client:
                 key = await get(client, "key")
+                # By here the key is known to work, so nothing that goes wrong
+                # with the balance makes the provider unreachable.
                 try:
                     credits = await get(client, "credits")
-                    balance = credits["total_credits"] - credits["total_usage"]
+                    total, used = credits.get("total_credits"), credits.get("total_usage")
+                    if not isinstance(total, (int, float)) or not isinstance(used, (int, float)):
+                        raise ProviderError(self.name, "unreadable answer from /credits")
+                    balance = total - used
                 except ProviderError as e:
                     balance_note = f"account balance not readable with this key ({e.status_code})"
+                except httpx.HTTPError as e:
+                    balance_note = f"account balance not readable ({type(e).__name__})"
         except ProviderError as e:
             return ProviderHealth(
                 provider=self.name, configured=True, reachable=False, detail=e.diagnosis
@@ -421,6 +438,8 @@ class OpenRouterProvider(ResearchProvider):
             )
 
         key_left = key.get("limit_remaining")
+        if not isinstance(key_left, (int, float)):
+            key_left = None
         notes = [f"account balance ${balance:.2f}" if balance is not None else balance_note]
         if key_left is not None:
             notes.append(f"key limit has ${key_left:.2f} left")

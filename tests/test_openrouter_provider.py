@@ -283,13 +283,23 @@ class _Replay(BaseHTTPRequestHandler):
             self._send(200, "text/event-stream", STREAM_FILE.read_bytes())
 
     def do_GET(self) -> None:  # noqa: N802 - http.server's naming
-        if self.headers["Authorization"] not in ("Bearer good-key", "Bearer no-balance-key"):
+        key = self.headers["Authorization"].removeprefix("Bearer ")
+        if key == "bad-key":
             # Verbatim from the live API.
             self._json(401, {"error": {"message": "User not found.", "code": 401}})
+        elif key == "garbled-account-key":
+            self._send(200, "text/html", b"<html>maintenance</html>")
         elif self.path == "/key":
             self._json(200, {"data": {"limit": 20, "limit_remaining": self.server.key_left}})  # type: ignore[attr-defined]
-        elif self.headers["Authorization"] == "Bearer no-balance-key":
+        elif key == "no-balance-key":
             self._json(403, {"error": {"message": "Only management keys can read credits", "code": 403}})
+        elif key == "garbled-balance-key":
+            self._send(200, "text/html", b"<html>maintenance</html>")
+        elif key == "empty-balance-key":
+            self._json(200, {"data": {}})
+        elif key == "dropped-balance-key":
+            # Hang up without answering.
+            self.close_connection = True
         elif self.path == "/credits":
             self._json(200, {"data": {"total_credits": 50, "total_usage": 12.5}})
 
@@ -384,6 +394,24 @@ def test_a_key_that_cannot_read_the_balance_is_reachable_with_capacity_unverifie
         "openrouter: OK (capacity unverified) - account balance not readable "
         "with this key (403); key limit has $20.00 left"
     )
+
+
+@pytest.mark.parametrize("key", ["garbled-balance-key", "empty-balance-key", "dropped-balance-key"])
+def test_a_balance_that_cannot_be_read_leaves_an_accepted_key_reachable(replay, key):
+    """Not JSON, no figures in it, or a dropped connection: the key still works."""
+    health = asyncio.run(_provider(replay, key=key).check_health())
+
+    assert health.reachable is True
+    assert health.capacity_verified is None
+    assert health.detail.startswith("account balance not readable")
+    assert health.detail.endswith("key limit has $20.00 left")
+
+
+def test_an_unreadable_answer_to_the_key_check_is_reported_not_raised(replay):
+    health = asyncio.run(_provider(replay, key="garbled-account-key").check_health())
+
+    assert health.reachable is False
+    assert "unreadable answer from /key" in health.detail
 
 
 def test_health_reports_a_spent_key_limit_as_no_capacity(replay):

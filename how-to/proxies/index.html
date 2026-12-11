@@ -1462,12 +1462,15 @@ deep-research-client research &quot;ML developments&quot; --provider openai \
   --api-key-env LITELLM_API_KEY
 </code></pre>
 <h3 id="openrouter">OpenRouter</h3>
+<p>OpenRouter has a provider of its own, so it needs no <code>--base-url</code>:</p>
 <pre><code class="language-bash">export OPENROUTER_API_KEY=&quot;your-key&quot;
 
-deep-research-client research &quot;Technology review&quot; --provider openai \
-  --base-url https://openrouter.ai/api/v1 \
-  --api-key-env OPENROUTER_API_KEY
+deep-research-client research &quot;Technology review&quot; --provider openrouter
 </code></pre>
+<p>See <a href="../../reference/providers/#openrouter">OpenRouter</a> in the provider
+reference. Pointing the <code>openai</code> provider at OpenRouter fails with its default
+model: OpenRouter answers that <code>o3-deep-research-2025-06-26</code> is no longer
+served there (checked 2026-12-11).</p>
 <h2 id="python-api">Python API</h2>
 <p>Configure proxies programmatically:</p>
 <pre><code class="language-python">import os

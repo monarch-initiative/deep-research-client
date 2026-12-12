@@ -2,8 +2,8 @@
 
 Offline tests exercise the real ``linkml-term-validator`` code paths without
 network access, by pre-seeding its on-disk label cache and running the validator
-in offline mode, where it never builds an OAK adapter and answers exclusively
-from that cache. Tests that need a live ontology service to assert that an
+in offline mode, where it answers exclusively from that cache. (It may build an
+OLS adapter to check that a CURIE can be expanded, which makes no request.) Tests that need a live ontology service to assert that an
 identifier genuinely does not exist, or that a term has been obsoleted, are
 marked ``integration``.
 
@@ -22,6 +22,7 @@ from typer.testing import CliRunner
 
 from deep_research_client.cli import app
 from deep_research_client.models import ResearchResult
+from deep_research_client.ontologies import OntologyConfig
 from deep_research_client.processing import ResultFormatter
 from deep_research_client.validation import (
     FoundTerm,
@@ -584,6 +585,125 @@ def test_a_skipped_prefix_is_not_looked_up(label_cache: Path) -> None:
     # A skipped prefix is a choice, not a gap in coverage, so it is not listed
     # among the prefixes nothing could resolve.
     assert report.unresolvable_prefixes == []
+
+
+# What earlier runs cached for MeSH and ORDO through OLS, before issue #125:
+# OAK's OLS adapter could not expand these CURIEs, so OLS answered with the
+# ontology's first term. MESH:D999999999 is made up; the others are real.
+# Reports write the prefix both ways, and the issue quotes MeSH:C564811.
+POISONED_LABELS = {
+    "MESH:D000082702": "bevonium",
+    "MESH:D999999999": "bevonium",
+    "MeSH:C564811": "bevonium",
+    "ORDO:63269": "CC BY 4.0",
+}
+
+
+def _seed_cache(cache_dir: Path, labels: dict[str, str]) -> Path:
+    """Add rows to a label cache, in the layout ``linkml-term-validator`` writes."""
+    for curie, label in labels.items():
+        prefix_dir = cache_dir / curie.split(":", 1)[0].lower()
+        prefix_dir.mkdir(parents=True, exist_ok=True)
+        path = prefix_dir / "terms.csv"
+        is_new = not path.exists()
+        with open(path, "a", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, ["curie", "label", "retrieved_at"])
+            if is_new:
+                writer.writeheader()
+            writer.writerow({"curie": curie, "label": label, "retrieved_at": "2026-01-01T00:00:00"})
+    return cache_dir
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_a_curie_ols_cannot_expand_is_unverifiable_despite_its_cached_label(
+    label_cache: Path, offline: bool
+) -> None:
+    """The cached "bevonium" rows must not make MeSH or ORDO IDs resolve (issue #125).
+
+    Live, the check runs before the label lookup, which reads the file cache
+    first, so no request is made either way. A made-up MeSH ID is the case that
+    matters most: it must never count as resolved.
+    """
+    _seed_cache(label_cache, POISONED_LABELS)
+    validator = TermValidator(cache_dir=label_cache, offline=offline)
+
+    report = validator.validate_markdown(
+        "| Default Mode Network | MESH:D000082702 |\n"
+        "| Made up | MESH:D999999999 |\n"
+        "| hereditary spastic paraplegia general category | MeSH:C564811 |\n"
+        "| short_form ORDO_63269 | ORDO:63269 |\n"
+    )
+
+    statuses = {check.term_id: check.status for check in report.checked_terms}
+    assert statuses == dict.fromkeys(POISONED_LABELS, TermStatus.UNVERIFIABLE)
+    assert all(check.ontology_label is None for check in report.checked_terms)
+    assert all("cannot look up" in (check.message or "") for check in report.checked_terms)
+    assert report.unresolvable_prefixes == ["MESH", "MeSH", "ORDO"]
+    assert not report.has_problems
+
+
+def test_terms_ols_can_expand_still_resolve_from_the_cache(label_cache: Path) -> None:
+    """The check passes over prefixes OLS expands, so their cached labels stand."""
+    _seed_cache(label_cache, POISONED_LABELS)
+    validator = TermValidator(cache_dir=label_cache, offline=True, cache_labels=False)
+
+    report = validator.validate_markdown("Seizure (HP:0001250) and MESH:D999999999.")
+
+    statuses = {check.term_id: check.status for check in report.checked_terms}
+    assert statuses == {"HP:0001250": TermStatus.VERIFIED, "MESH:D999999999": TermStatus.UNVERIFIABLE}
+
+
+@pytest.mark.parametrize(
+    "validator_args, expected",
+    [
+        ({"adapter": "sqlite:obo:"}, TermStatus.VERIFIED),
+        ({"ontologies": OntologyConfig(ontology_adapters={"MESH": "sqlite:obo:mesh"})}, TermStatus.VERIFIED),
+        ({"ontologies": OntologyConfig(ontology_adapters={"MESH": "ols:mesh"})}, TermStatus.UNVERIFIABLE),
+        ({"ontologies": OntologyConfig(ontology_adapters={"MESH": None})}, TermStatus.UNVERIFIABLE),
+    ],
+)
+def test_only_a_prefix_served_through_ols_is_checked(
+    tmp_path: Path, validator_args: dict, expected: TermStatus
+) -> None:
+    """A MeSH label cached from an adapter other than OLS is still trusted.
+
+    Offline, so no adapter but OLS is ever built: a ``sqlite:obo:`` one would
+    download the ontology. An entry with no value takes the default, ``ols:``.
+    """
+    cache_dir = _seed_cache(tmp_path / "cache", {"MESH:D000082702": "Default Mode Network"})
+    validator = TermValidator(cache_dir=cache_dir, offline=True, cache_labels=False, **validator_args)
+
+    report = validator.validate_markdown("| Default Mode Network | MESH:D000082702 |")
+
+    assert report.checked_terms[0].status == expected
+
+
+@pytest.mark.parametrize("offline", [True, False])
+@pytest.mark.parametrize(
+    "configured_prefix, cited",
+    [("MESH", "MeSH:C564811"), ("MeSH", "MESH:D999999999"), ("mesh", "MESH:D000082702")],
+)
+def test_a_configured_prefix_is_checked_whatever_its_case(
+    label_cache: Path, offline: bool, configured_prefix: str, cited: str
+) -> None:
+    """A MeSH ID written in another case than the config's is still checked.
+
+    The label cache is read before any adapter is looked for, and the config
+    lookup there is exact, so a "MeSH:" row under a "MESH" entry came back as
+    "bevonium" until the check matched the config ignoring case. Found in review.
+    """
+    _seed_cache(label_cache, POISONED_LABELS)
+    validator = TermValidator(
+        cache_dir=label_cache,
+        offline=offline,
+        ontologies=OntologyConfig(ontology_adapters={configured_prefix: None}),
+    )
+
+    check = validator.validate_markdown(f"| A label | {cited} |").checked_terms[0]
+
+    assert check.status == TermStatus.UNVERIFIABLE
+    assert check.ontology_label is None
+    assert "cannot look up" in (check.message or "")
 
 
 def test_a_term_limit_truncates_and_says_so(offline_validator: TermValidator) -> None:
@@ -1802,6 +1922,30 @@ def test_term_datamodel_matches_linkml_schema() -> None:
 # --------------------------------------------------------------------------
 # Integration: these need a live ontology service
 # --------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_live_ols_does_not_resolve_mesh_ids_to_its_first_term(tmp_path: Path) -> None:
+    """A real and a made-up MeSH ID are both unverifiable through OLS (issue #125).
+
+    Before the check, both came back as "bevonium", and the made-up one counted
+    as resolved. HP, which OLS can expand, still resolves in the same run.
+    """
+    validator = TermValidator(cache_dir=tmp_path / "cache")
+
+    report = validator.validate_markdown(
+        "| Default Mode Network | MESH:D000082702 |\n"
+        "| Made up | MESH:D999999999 |\n"
+        "| Seizure | HP:0001250 |\n"
+    )
+
+    statuses = {check.term_id: check.status for check in report.checked_terms}
+    assert statuses == {
+        "MESH:D000082702": TermStatus.UNVERIFIABLE,
+        "MESH:D999999999": TermStatus.UNVERIFIABLE,
+        "HP:0001250": TermStatus.VERIFIED,
+    }
+    assert report.unresolvable_prefixes == ["MESH"]
 
 
 @pytest.mark.integration

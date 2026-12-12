@@ -103,6 +103,21 @@ covers them. An unrecognised prefix may name an ontology this run could not reac
 as one that does not exist, so nothing here is evidence of fabrication: `FAKEONT`.
 ```
 
+MeSH and ORDO identifiers land here under the default `ols:` adapter, as do OMIM, HGNC,
+SNOMEDCT, UMLS and Orphanet ones. OAK's OLS adapter cannot turn a CURIE with one of these
+prefixes into an IRI. For an ontology OLS does host, it then answers with that ontology's
+first term: every MeSH ID used to come back as "bevonium" and every ORDO ID as "CC BY 4.0",
+so even a made-up ID counted as resolved
+([OAK#930](https://github.com/INCATools/ontology-access-kit/issues/930)). The validator
+now checks whether OLS can expand each CURIE before trusting any label for it, including
+one cached by an earlier run, and reports the ones it can't as unverifiable. They stay
+that way unless `--ontology-config` or `--oak-config` maps the prefix to some other adapter.
+
+A label cache from before this check still holds those wrong labels. They are ignored for
+as long as OLS cannot expand the prefix, but if a later OAK release teaches it to, the
+cached "bevonium" would be read back as a real label. Delete `<cache-dir>/mesh` and
+`<cache-dir>/ordo` (by default under `terms_cache/`) to be rid of them.
+
 Use `--in-place` to write that section into the report itself, or `--json` to get the same
 result as structured data. `--in-place` replaces any section a previous run left behind, so
 it is safe to re-run over a whole corpus, and it leaves a `## Reference Validation` section
@@ -241,7 +256,7 @@ go-and-looks, not failures.
 | `VERIFIED` | The CURIE resolves to a current term. |
 | `NOT_FOUND` | The CURIE did not resolve, in an ontology that resolved other terms from the same prefix. Likely invented. |
 | `OBSOLETE` | The CURIE resolves, but the term has been deprecated. |
-| `UNVERIFIABLE` | No resolver covered this prefix, it was skipped, or the ontology service could not be reached for this term. Nothing was learned either way, so this is never evidence of fabrication. |
+| `UNVERIFIABLE` | No resolver covered this prefix, the OLS adapter cannot look up identifiers with it, it was skipped, or the ontology service could not be reached for this term. Nothing was learned either way, so this is never evidence of fabrication. |
 
 The line between `NOT_FOUND` and `UNVERIFIABLE` is drawn from what the run actually learned.
 A prefix counts as resolvable if it is an OBO-library prefix, if it is configured in an
@@ -303,8 +318,8 @@ The difference is always in that direction: an unscoped name can only be under-c
 never over-credited, so the default adapter errs toward asking for a second look rather than
 toward silence.
 
-In `--offline` mode no adapter is built at all, so no synonyms are available and comparison
-falls back to the label alone.
+In `--offline` mode nothing is fetched, so no synonyms are available and comparison falls
+back to the label alone.
 
 The threshold between `VARIANT` and `MISMATCH` was set against real pairs rather than
 guessed. `NCIT:C16814` written as "Echocardiography Test" against its actual label

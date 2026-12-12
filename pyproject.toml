@@ -76,6 +76,10 @@ terms = [
     # cover. It arrives via oaklib today; a direct import deserves a direct
     # declaration rather than an ImportError mid-validation if that changes.
     "prefixmaps>=0.2.6",
+    # Imported directly, to build an OLS adapter and ask whether it can expand a
+    # CURIE before its label is trusted (issue #125). Arrives via
+    # linkml-term-validator today; declared for the same reason as prefixmaps.
+    "oaklib>=0.7.4",
 ]
 tooluniverse = [
     "anyio>=4,<5",

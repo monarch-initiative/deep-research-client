@@ -99,6 +99,9 @@ class _LookupResults:
             the cache-resolved terms, plus (once the breaker tripped) terms
             whose OLS payload was never memoised because their obsolescence
             check had failed. Their non-exact labels are left NOT_ASSESSED.
+        unexpandable: Term ids an OLS adapter cannot turn into an IRI, so any
+            label it or the cache gives them is not theirs (issue #125). Never
+            looked up.
     """
 
     resolved: dict[str, Optional[str]]
@@ -107,6 +110,87 @@ class _LookupResults:
     obsolete_unknown: set[str]
     from_cache: set[str]
     synonyms_unreachable: set[str]
+    unexpandable: set[str]
+
+
+@dataclass
+class _OlsExpansionCheck:
+    """Find the CURIEs an OLS adapter would answer for with someone else's label.
+
+    OAK's OLS adapter looks a term up by IRI. When it cannot expand a CURIE into
+    one -- every ``MESH:`` and ``ORDO:`` identifier, as of oaklib 0.7.4 -- it
+    asks OLS about no IRI at all, and OLS answers with the ontology's first term:
+    every MeSH ID comes back as "bevonium", every ORDO ID as "CC BY 4.0"
+    (INCATools/ontology-access-kit#930). A fabricated identifier then counts as
+    resolved, and a correctly named one as misnamed (issue #125).
+
+    So before any label is trusted for a prefix served through OLS, this asks
+    the adapter whether it can expand the CURIE at all. It asks before the label
+    cache too, since earlier runs cached those wrong labels, and in offline mode,
+    since an offline run reads that same cache. Expansion is local: building an
+    OLS adapter and expanding a CURIE make no request, so ``offline`` still means
+    no network. No other kind of adapter is ever built here, since building one
+    (``sqlite:obo:``) can download an ontology.
+
+    The check is made directly, not through the guarded ``getattr`` the payload
+    readers use: those degrade to lost coverage, and this would degrade to the
+    bug coming back. A rename upstream should fail the run.
+
+    Attributes:
+        default_adapter: The adapter string a prefix gets when nothing maps it.
+        oak_config: Prefix to adapter string, as the label resolver holds it.
+            When non-empty it is authoritative, as in ``OntologyAccess``: a
+            prefix it does not map gets no adapter.
+
+    Examples:
+        >>> check = _OlsExpansionCheck("ols:", {})
+        >>> check.cannot_expand("MESH:D999999999")
+        True
+        >>> check.cannot_expand("HP:0001250")
+        False
+        >>> _OlsExpansionCheck("sqlite:obo:", {}).cannot_expand("MESH:D999999999")
+        False
+    """
+
+    default_adapter: str
+    oak_config: dict[str, str]
+    _adapters: dict[str, object | None] = field(default_factory=dict)
+
+    def cannot_expand(self, curie: str) -> bool:
+        """Whether the prefix is served through OLS and the CURIE has no IRI there.
+
+        Args:
+            curie: The term to check.
+
+        Returns:
+            True only for a CURIE an OLS adapter cannot expand. A prefix served
+            any other way, or by nothing, is False: this check has nothing to
+            say about it.
+        """
+        prefix = curie.split(":", 1)[0]
+        if prefix not in self._adapters:
+            self._adapters[prefix] = self._ols_adapter(prefix)
+        adapter = self._adapters[prefix]
+        return adapter is not None and adapter.curie_to_uri(curie) is None  # type: ignore[attr-defined]
+
+    def _ols_adapter(self, prefix: str) -> object | None:
+        """Build the prefix's OLS adapter, or None if it is not served through OLS."""
+        from linkml_term_validator.utils import OntologyAccess
+        from oaklib import get_adapter
+
+        if self.oak_config:
+            configured = self.oak_config.get(prefix)
+            if not configured:
+                return None
+        else:
+            configured = self.default_adapter
+        adapter_string = OntologyAccess._adapter_string_for_prefix(prefix, configured)
+        if adapter_string is None or adapter_string.split(":", 1)[0] != "ols":
+            return None
+        adapter = get_adapter(adapter_string)
+        if not OntologyAccess._is_ols_adapter(adapter):
+            raise TypeError(f"{adapter_string} did not build an OLS adapter")
+        return adapter
 
 
 @dataclass
@@ -123,9 +207,10 @@ class TermValidator:
         oak_config: Path to an ``oak_config.yaml`` mapping prefixes to adapters,
             for ontologies the default adapter does not serve. When given, it is
             authoritative: a prefix absent from it gets no adapter at all.
-        offline: Resolve only from the label cache, never building an adapter
-            and so never reaching the network. Every uncached term comes back
-            unverifiable.
+        offline: Resolve only from the label cache, never reaching the network.
+            Every uncached term comes back unverifiable. An OLS adapter may
+            still be built, which makes no request, to check that a CURIE can
+            be expanded before its cached label is trusted (issue #125).
         skip_prefixes: Prefixes to report as unverifiable instead of resolving.
         max_terms: Optional cap on the number of terms resolved, for reports
             with very long term lists.
@@ -251,11 +336,20 @@ class TermValidator:
         unreachable: set[str] = set()
         obsolete_unknown: set[str] = set()
         from_cache: set[str] = set()
+        unexpandable: set[str] = set()
+        expansion = _OlsExpansionCheck(self.adapter, dict(ontology.oak_config))
         consecutive_failures = 0
         tripped = False
         offline_fallback: Optional["OntologyAccess"] = None
         for index, term in enumerate(terms, start=1):
             if term.prefix.upper() in skipped:
+                continue
+            # Before both the live lookup and the cache-only one: the live lookup
+            # reads the file cache first, and that cache holds the wrong labels
+            # earlier runs stored (issue #125). No request is made, so the
+            # circuit breaker's count is left alone.
+            if expansion.cannot_expand(term.term_id):
+                unexpandable.add(term.term_id)
                 continue
             if tripped:
                 # Live service down, but the cache still answers without the
@@ -343,7 +437,7 @@ class TermValidator:
         synonyms_unreachable = from_cache | (obsolete_unknown if tripped else set())
         results = _LookupResults(
             resolved, obsolete, unreachable, obsolete_unknown, from_cache,
-            synonyms_unreachable,
+            synonyms_unreachable, unexpandable,
         )
         checks = [
             self._not_configured(term)
@@ -421,6 +515,16 @@ class TermValidator:
         # never mistaken for a term the ontology does not contain.
         if term.term_id in results.unreachable:
             return self._unverifiable(term, SERVICE_UNREACHABLE_MESSAGE)
+
+        # The OLS adapter cannot turn this CURIE into an IRI, so whatever label it
+        # gives is the ontology's first term, not this one (issue #125).
+        # UNVERIFIABLE rather than NOT_FOUND: the identifier may well exist; this
+        # adapter just cannot look it up. Its prefix lands under "Prefixes with
+        # no resolver", which is the honest answer.
+        if term.term_id in results.unexpandable:
+            return self._unverifiable(
+                term, f"the OLS adapter cannot look up {term.prefix} identifiers"
+            )
 
         label = results.resolved.get(term.term_id)
         if label is None:

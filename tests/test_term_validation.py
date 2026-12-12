@@ -678,6 +678,34 @@ def test_only_a_prefix_served_through_ols_is_checked(
     assert report.checked_terms[0].status == expected
 
 
+@pytest.mark.parametrize("offline", [True, False])
+@pytest.mark.parametrize(
+    "configured_prefix, cited",
+    [("MESH", "MeSH:C564811"), ("MeSH", "MESH:D999999999"), ("mesh", "MESH:D000082702")],
+)
+def test_a_configured_prefix_is_checked_whatever_its_case(
+    label_cache: Path, offline: bool, configured_prefix: str, cited: str
+) -> None:
+    """A MeSH ID written in another case than the config's is still checked.
+
+    The label cache is read before any adapter is looked for, and the config
+    lookup there is exact, so a "MeSH:" row under a "MESH" entry came back as
+    "bevonium" until the check matched the config ignoring case. Found in review.
+    """
+    _seed_cache(label_cache, POISONED_LABELS)
+    validator = TermValidator(
+        cache_dir=label_cache,
+        offline=offline,
+        ontologies=OntologyConfig(ontology_adapters={configured_prefix: None}),
+    )
+
+    check = validator.validate_markdown(f"| A label | {cited} |").checked_terms[0]
+
+    assert check.status == TermStatus.UNVERIFIABLE
+    assert check.ontology_label is None
+    assert "cannot look up" in (check.message or "")
+
+
 def test_a_term_limit_truncates_and_says_so(offline_validator: TermValidator) -> None:
     offline_validator.max_terms = 1
 

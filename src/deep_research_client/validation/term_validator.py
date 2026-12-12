@@ -179,7 +179,18 @@ class _OlsExpansionCheck:
         from oaklib import get_adapter
 
         if self.oak_config:
+            # An exact match first, then one ignoring case, as TermValidator
+            # matches configured prefixes. ``OntologyAccess`` matches exactly, so
+            # it finds no adapter for "MeSH" under a "MESH" entry -- but it reads
+            # the label cache before it looks for one, and that cache can hold
+            # "MeSH:..." rows from an OLS run. Matching exactly here would stand
+            # aside and let those rows through.
             configured = self.oak_config.get(prefix)
+            if configured is None:
+                configured = next(
+                    (value for key, value in self.oak_config.items() if key.upper() == prefix.upper()),
+                    None,
+                )
             if not configured:
                 return None
         else:

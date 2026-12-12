@@ -308,6 +308,76 @@ def test_extract_no_citations():
     assert citations == []
 
 
+# Taken from a live Edison literature task (b715d80e-7b8e-4e34-902e-c62a55e64d8f,
+# December 2026). Scanning this text once gave six "citations" for three papers:
+# link text, a URL with and without its trailing comma, and only one of the
+# three keys, since the others carry digits in their titles.
+LIVE_EDISON_ANSWER = (
+    "**CFAP410** (formerly **C21ORF2**) encodes a protein at the basal body of primary "
+    "cilia. [Studies published in September and December 2024]"
+    "(https://doi.org/10.1093/brain/awae331) found fewer, shorter cilia. "
+    "(decker2025c21orf2mutationspoint pages 1-2, stadler2024thecterminusof pages 1-2, "
+    "zelina2024alsassociatedc21orf2variant pages 1-2)\n\nReferences\n\n"
+    "1. (decker2025c21orf2mutationspoint pages 1-2): Mathias De Decker. C21orf2 mutations "
+    "point towards primary cilia dysfunction in amyotrophic lateral sclerosis. Brain, "
+    "Dec 2024. URL: https://doi.org/10.1093/brain/awae331, doi:10.1093/brain/awae331.\n\n"
+    "2. (stadler2024thecterminusof pages 1-2): Alexander Stadler. The c-terminus of "
+    "cfap410 forms a tetrameric helical bundle. Open Biology, Sep 2024. "
+    "URL: https://doi.org/10.1098/rsob.240128, doi:10.1098/rsob.240128.\n\n"
+    "3. (zelina2024alsassociatedc21orf2variant pages 1-2): Pavol Zelina. Als-associated "
+    "c21orf2 variant disrupts dna damage repair. Acta Neuropathologica Communications, "
+    "Sep 2024. URL: https://doi.org/10.1186/s40478-024-01852-6, "
+    "doi:10.1186/s40478-024-01852-6."
+)
+LIVE_EDISON_REFERENCES = LIVE_EDISON_ANSWER.split("References\n\n", 1)[1]
+
+
+def test_citations_come_from_edisons_reference_list():
+    """A verbose answer's reference list gives one citation per cited paper."""
+    provider = FalconProvider(ProviderConfig(name="falcon", api_key="test-key"))
+    response = [create_verbose_response(_answer_frame({
+        "formatted_answer": LIVE_EDISON_ANSWER,
+        "references": LIVE_EDISON_REFERENCES,
+    }))]
+
+    citations = provider._extract_citations(response, LIVE_EDISON_ANSWER)
+
+    assert len(citations) == 3
+    assert citations[0].startswith("(decker2025c21orf2mutationspoint pages 1-2): Mathias De Decker.")
+    assert "doi:10.1098/rsob.240128" in citations[1]
+    assert citations[2].endswith("doi:10.1186/s40478-024-01852-6.")
+
+
+@pytest.mark.parametrize("references", [None, "", "\n\n"])
+def test_citations_fall_back_to_the_text_without_a_reference_list(references):
+    """With no usable reference list the report text is scanned instead."""
+    provider = FalconProvider(ProviderConfig(name="falcon", api_key="test-key"))
+    response = [create_verbose_response(_answer_frame({
+        "formatted_answer": "Cilia (smith2020study pages 1-5).",
+        "references": references,
+    }))]
+
+    assert provider._extract_citations(response, "Cilia (smith2020study pages 1-5).") == [
+        "smith2020study pages 1-5"
+    ]
+
+
+def test_scanning_a_live_answer_finds_each_citation_once():
+    """Grouped keys, keys with digits, link text and trailing commas, as Edison writes them."""
+    provider = FalconProvider(ProviderConfig(name="falcon", api_key="test-key"))
+
+    citations = provider._extract_citations([create_mock_pqa_response()], LIVE_EDISON_ANSWER)
+
+    assert citations == [
+        "decker2025c21orf2mutationspoint pages 1-2",
+        "stadler2024thecterminusof pages 1-2",
+        "zelina2024alsassociatedc21orf2variant pages 1-2",
+        "https://doi.org/10.1093/brain/awae331",
+        "https://doi.org/10.1098/rsob.240128",
+        "https://doi.org/10.1186/s40478-024-01852-6",
+    ]
+
+
 def test_extract_output_data_from_environment_frame():
     """Output data entries should be found in the final Edison frame."""
     config = ProviderConfig(name="falcon", api_key="test-key")

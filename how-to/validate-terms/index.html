@@ -1528,6 +1528,19 @@ Terms carrying these prefixes were not checked either way, because no configured
 covers them. An unrecognised prefix may name an ontology this run could not reach as easily
 as one that does not exist, so nothing here is evidence of fabrication: `FAKEONT`.
 </code></pre>
+<p>MeSH and ORDO identifiers land here under the default <code>ols:</code> adapter, as do OMIM, HGNC,
+SNOMEDCT, UMLS and Orphanet ones. OAK's OLS adapter cannot turn a CURIE with one of these
+prefixes into an IRI. For an ontology OLS does host, it then answers with that ontology's
+first term: every MeSH ID used to come back as "bevonium" and every ORDO ID as "CC BY 4.0",
+so even a made-up ID counted as resolved
+(<a href="https://github.com/INCATools/ontology-access-kit/issues/930">OAK#930</a>). The validator
+now checks whether OLS can expand each CURIE before trusting any label for it, including
+one cached by an earlier run, and reports the ones it can't as unverifiable. They stay
+that way unless <code>--ontology-config</code> or <code>--oak-config</code> maps the prefix to some other adapter.</p>
+<p>A label cache from before this check still holds those wrong labels. They are ignored for
+as long as OLS cannot expand the prefix, but if a later OAK release teaches it to, the
+cached "bevonium" would be read back as a real label. Delete <code>&lt;cache-dir&gt;/mesh</code> and
+<code>&lt;cache-dir&gt;/ordo</code> (by default under <code>terms_cache/</code>) to be rid of them.</p>
 <p>Use <code>--in-place</code> to write that section into the report itself, or <code>--json</code> to get the same
 result as structured data. <code>--in-place</code> replaces any section a previous run left behind, so
 it is safe to re-run over a whole corpus, and it leaves a <code>## Reference Validation</code> section
@@ -1660,7 +1673,7 @@ go-and-looks, not failures.</p>
 </tr>
 <tr>
 <td><code>UNVERIFIABLE</code></td>
-<td>No resolver covered this prefix, it was skipped, or the ontology service could not be reached for this term. Nothing was learned either way, so this is never evidence of fabrication.</td>
+<td>No resolver covered this prefix, the OLS adapter cannot look up identifiers with it, it was skipped, or the ontology service could not be reached for this term. Nothing was learned either way, so this is never evidence of fabrication.</td>
 </tr>
 </tbody>
 </table>
@@ -1732,8 +1745,8 @@ under <code>ols:</code> and as a <code>MATCH</code> under <code>sqlite:obo:</cod
 <p>The difference is always in that direction: an unscoped name can only be under-credited,
 never over-credited, so the default adapter errs toward asking for a second look rather than
 toward silence.</p>
-<p>In <code>--offline</code> mode no adapter is built at all, so no synonyms are available and comparison
-falls back to the label alone.</p>
+<p>In <code>--offline</code> mode nothing is fetched, so no synonyms are available and comparison falls
+back to the label alone.</p>
 <p>The threshold between <code>VARIANT</code> and <code>MISMATCH</code> was set against real pairs rather than
 guessed. <code>NCIT:C16814</code> written as "Echocardiography Test" against its actual label
 "Malaysia" scores 0.21; the closest genuine near-miss in the same sample, "Type 2 diabetes"

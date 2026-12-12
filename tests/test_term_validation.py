@@ -590,9 +590,11 @@ def test_a_skipped_prefix_is_not_looked_up(label_cache: Path) -> None:
 # What earlier runs cached for MeSH and ORDO through OLS, before issue #125:
 # OAK's OLS adapter could not expand these CURIEs, so OLS answered with the
 # ontology's first term. MESH:D999999999 is made up; the others are real.
+# Reports write the prefix both ways, and the issue quotes MeSH:C564811.
 POISONED_LABELS = {
     "MESH:D000082702": "bevonium",
     "MESH:D999999999": "bevonium",
+    "MeSH:C564811": "bevonium",
     "ORDO:63269": "CC BY 4.0",
 }
 
@@ -628,6 +630,7 @@ def test_a_curie_ols_cannot_expand_is_unverifiable_despite_its_cached_label(
     report = validator.validate_markdown(
         "| Default Mode Network | MESH:D000082702 |\n"
         "| Made up | MESH:D999999999 |\n"
+        "| hereditary spastic paraplegia general category | MeSH:C564811 |\n"
         "| short_form ORDO_63269 | ORDO:63269 |\n"
     )
 
@@ -635,7 +638,7 @@ def test_a_curie_ols_cannot_expand_is_unverifiable_despite_its_cached_label(
     assert statuses == dict.fromkeys(POISONED_LABELS, TermStatus.UNVERIFIABLE)
     assert all(check.ontology_label is None for check in report.checked_terms)
     assert all("cannot look up" in (check.message or "") for check in report.checked_terms)
-    assert report.unresolvable_prefixes == ["MESH", "ORDO"]
+    assert report.unresolvable_prefixes == ["MESH", "MeSH", "ORDO"]
     assert not report.has_problems
 
 

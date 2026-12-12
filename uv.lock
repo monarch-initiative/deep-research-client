@@ -1106,6 +1106,7 @@ falcon = [
 ]
 terms = [
     { name = "linkml-term-validator" },
+    { name = "oaklib" },
     { name = "prefixmaps" },
 ]
 tooluniverse = [
@@ -1167,6 +1168,7 @@ requires-dist = [
     { name = "linkml-term-validator", marker = "extra == 'terms'", specifier = ">=0.4.5" },
     { name = "mcp", marker = "extra == 'tooluniverse'", specifier = ">=1.30.0,<2" },
     { name = "mcp", marker = "extra == 'tooluniverse-tools'", specifier = ">=1.30.0,<2" },
+    { name = "oaklib", marker = "extra == 'terms'", specifier = ">=0.7.4" },
     { name = "openai", specifier = ">=2.0.0" },
     { name = "pandas", marker = "extra == 'biomni'", specifier = ">=2.0" },
     { name = "prefixmaps", marker = "extra == 'terms'", specifier = ">=0.2.6" },

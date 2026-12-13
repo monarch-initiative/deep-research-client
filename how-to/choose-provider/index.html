@@ -495,6 +495,15 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#elicit" class="md-nav__link">
+    <span class="md-ellipsis">
+      Elicit
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1358,6 +1367,15 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#elicit" class="md-nav__link">
+    <span class="md-ellipsis">
+      Elicit
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1524,6 +1542,16 @@
 <td>Consensus</td>
 <td><code>--provider consensus</code></td>
 </tr>
+<tr>
+<td>Literature review with full-text extraction</td>
+<td>Elicit</td>
+<td><code>--provider elicit</code></td>
+</tr>
+<tr>
+<td>Paper list with study-type filters</td>
+<td>Elicit (search)</td>
+<td><code>--provider elicit --model search</code></td>
+</tr>
 </tbody>
 </table>
 <h2 id="provider-comparison">Provider Comparison</h2>
@@ -1581,6 +1609,26 @@ deep-research-client research &quot;Analyze the current landscape of AI chip sta
 <li>Only peer-reviewed sources</li>
 <li>Evidence-based summaries</li>
 <li>Good for scientific claims</li>
+</ul>
+<h3 id="elicit">Elicit</h3>
+<p>Best for: <strong>A literature review that reads the papers in full</strong></p>
+<pre><code class="language-bash">deep-research-client research &quot;Does PCSK9 loss of function lower LDL cholesterol in humans?&quot; \
+  --provider elicit
+
+# Just the papers, filtered by study type
+deep-research-client research &quot;SGLT2 inhibitors HFpEF hospitalisation&quot; \
+  --provider elicit --model search --param type_tags=RCT,Meta-Analysis
+</code></pre>
+<p>Strengths:</p>
+<ul>
+<li>Extracts data from full texts into study tables</li>
+<li>Reads 40 papers in full by default (up to 80), and cites them by PMID, with the DOI alongside</li>
+<li><code>--model search</code> gives a fast, filterable paper list (Elicit corpus or PubMed)</li>
+</ul>
+<p>Trade-offs:</p>
+<ul>
+<li>Needs an Elicit Pro plan or above</li>
+<li>A report takes 5-15 minutes and uses plan quota</li>
 </ul>
 <h2 id="budget-considerations">Budget Considerations</h2>
 <p>From cheapest to most expensive:</p>
@@ -1643,7 +1691,7 @@ providers would make those records wrong. So you have to ask for it.</p>
 <p><code>--fallback</code> tries the other configured providers in <strong>registration order</strong>,
 which is a fixed sequence filtered down to whichever you have configured — not
 a preference ranking, and not dependent on how your environment is set up:</p>
-<pre><code>openai, falcon, asta, perplexity, openrouter, consensus, openscientist, cyberian, biomni, tooluniverse, claude_code, antigravity, rss_agent, toxindex
+<pre><code>openai, falcon, asta, perplexity, openrouter, consensus, elicit, openscientist, cyberian, biomni, tooluniverse, claude_code, antigravity, rss_agent, toxindex
 </code></pre>
 <p>Most candidates are a paid account, and <code>biomni</code> is not: it is a local agent
 that executes generated code and may pull down a multi-gigabyte data lake the

@@ -1490,16 +1490,29 @@
 </tr>
 <tr>
 <td><code>model</code></td>
-<td>No</td>
-<td>Model name if specified</td>
+<td>Yes, when the provider has model cards</td>
+<td>The model the run uses: an alias is resolved to the full name, and no model means the provider's default model</td>
 </tr>
 <tr>
 <td><code>provider_params</code></td>
-<td>No</td>
-<td>Provider-specific parameters if specified</td>
+<td>Yes, for a built-in provider</td>
+<td>Every parameter the run uses, provider defaults included, as validated by the provider's parameter model</td>
 </tr>
 </tbody>
 </table>
+<p>The model and parameters are the <em>effective</em> ones, not just what was typed.
+Leaving a default implicit and writing it out (<code>--param max_extract_papers=40</code>
+when 40 is the default) give one key, and so do <code>--model search</code> and
+<code>--model "Elicit Paper Search"</code>. Changing a provider's default, whether a
+parameter or the default model, gives a new key. A report made under the old
+default is then a cache miss rather than being served as if it were current.</p>
+<p>The release that introduced this key (0.2.20) changed the key of <strong>every</strong>
+cached entry for every built-in provider, not only for providers whose
+defaults changed. After upgrading, each previously cached query is a miss
+once, and re-runs (and is paid for) the first time it is asked again. The old
+files stay in the cache directory and can be deleted.
+A provider registered from outside the package has no parameter model, so its
+key holds only the parameters the caller passed.</p>
 <h3 id="key-generation-process">Key Generation Process</h3>
 <ol>
 <li><strong>Build content string</strong>:</li>

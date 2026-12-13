@@ -487,6 +487,9 @@ documented per-plan caps (Pro 300 results per search request, and the
 systematic-review limits) do not apply to reports. A larger report takes
 longer and uses more of the plan's quota. Lower the counts for a quick
 answer, or raise `max_extract_papers` to 80 for the widest coverage.
+On a Pro plan, one report at the 500/40 defaults took about 8 minutes, and
+`/usage` did not move off its whole percentage. So a report at these defaults
+costs under 1% of the monthly allowance.
 
 ### Output
 
@@ -513,7 +516,10 @@ The lookup works like this:
   not map are then searched in Europe PMC, 20 DOIs per query. Europe PMC
   covers MEDLINE.
 - A DOI neither service knows keeps its DOI-only citation. So does every DOI
-  when the services cannot be reached: the lookup never fails a report.
+  when the services cannot be reached, or answer with something other than
+  JSON: the lookup never fails a report. Each lookup request has its own 30 s
+  timeout, separate from `--timeout`.
+- `NCBI_EMAIL`, when set, is sent to NCBI as the contact address it asks for.
 - The Elicit key is not sent to either service.
 - `run_metadata` counts `references_with_doi` and `references_with_pmid`.
 - `--param map_pubmed_ids=false` turns the lookup off.

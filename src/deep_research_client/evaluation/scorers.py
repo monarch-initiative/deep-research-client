@@ -16,6 +16,7 @@ Three scoring approaches:
 import json
 import logging
 import re
+from urllib.parse import quote
 from typing import Any
 
 import httpx
@@ -1355,7 +1356,8 @@ async def resolve_doi(
         Dict with 'title', 'year', and 'exists' keys.
     """
     doi_id = doi.replace("DOI:", "").strip()
-    url = f"https://api.crossref.org/works/{doi_id}"
+    # Encoded, since a DOI may hold '#', '?' or '<', which end or break a URL.
+    url = f"https://api.crossref.org/works/{quote(doi_id, safe='/')}"
     try:
         if client is None:
             async with httpx.AsyncClient(timeout=30) as c:

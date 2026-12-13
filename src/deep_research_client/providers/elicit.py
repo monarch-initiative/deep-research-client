@@ -17,6 +17,7 @@ minute per IP and asks for report polling every 30-60 seconds.
 import asyncio
 import dataclasses
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -120,9 +121,8 @@ class Reference:
         """Return a copy carrying the PMID and PMCID found for its DOI."""
         if ids is None:
             return self
-        return dataclasses.replace(
-            self, pmid=self.pmid or ids.pmid, pmcid=self.pmcid or ids.pmcid
-        )
+        merged = ArticleIds(self.doi or ids.doi, self.pmid, self.pmcid).merge(ids)
+        return dataclasses.replace(self, pmid=merged.pmid, pmcid=merged.pmcid)
 
 
 class ElicitProvider(ResearchProvider):
@@ -134,7 +134,8 @@ class ElicitProvider(ResearchProvider):
         "how long a report may take, polling included, before the run stops "
         f"waiting for it (default {ELICIT_DEFAULT_TIMEOUT} s); for the search "
         "model, the timeout on the one search request. Each request may run up "
-        f"to {int(_REQUEST_TIMEOUT)} s past the report deadline"
+        f"to {int(_REQUEST_TIMEOUT)} s past the report deadline, and the PMID "
+        "lookup that follows (NCBI, Europe PMC) has its own 30 s per request"
     )
 
     def __init__(self, config: ProviderConfig, params: Optional[ElicitParams] = None):
@@ -320,7 +321,7 @@ class ElicitProvider(ResearchProvider):
         if not wanted or not self.params.map_pubmed_ids:
             return {}
         async with httpx.AsyncClient() as plain:
-            return await map_dois(plain, wanted)
+            return await map_dois(plain, wanted, email=os.getenv("NCBI_EMAIL"))
 
     # -- research report ------------------------------------------------------
 

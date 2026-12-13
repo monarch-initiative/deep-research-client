@@ -120,6 +120,45 @@ def test_failed_services_leave_dois_unmapped():
     assert found == {}
 
 
+def test_html_maintenance_page_is_not_an_answer():
+    """A 200 in HTML (a maintenance page) maps nothing and raises nothing."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>Down for maintenance</html>",
+                              headers={"content-type": "text/html"})
+
+    found, _ = _run(handler, ["10.1/x"])
+    assert found == {}
+
+
+def test_europe_pmc_hit_for_an_unrequested_doi_is_ignored():
+    """A phrase query matching some other DOI does not answer for it, or crash."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": []})
+        return httpx.Response(200, json={"resultList": {"result": [
+            {"pmid": "1", "doi": "10.1/other"},
+            {"pmid": "2", "doi": "10.1/X"},
+        ]}})
+
+    found, _ = _run(handler, ["10.1/x"])
+    assert found == {"10.1/x": ArticleIds("10.1/x", "2", None)}
+
+
+def test_dois_that_break_a_batch_are_kept_out_of_it():
+    """A comma splits an ID converter list and a quote ends a Europe PMC phrase."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": []})
+        return httpx.Response(200, json={"resultList": {"result": []}})
+
+    comma, quoted = "10.1002/(SICI)1,2", '10.1/a"b'
+    _, seen = _run(handler, [comma, quoted, "10.1/plain"])
+    (idconv,) = [r for r in seen if r.url.host == "pmc.ncbi.nlm.nih.gov"]
+    (epmc,) = [r for r in seen if r.url.host == "www.ebi.ac.uk"]
+    assert _query(idconv)["ids"] == f'{quoted},10.1/plain'
+    assert _query(epmc)["query"] == f'DOI:"{comma}" OR DOI:"10.1/plain"'
+
+
 @pytest.mark.parametrize(
     "doi",
     [

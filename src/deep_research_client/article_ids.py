@@ -96,6 +96,21 @@ class ArticleIds:
     pmid: Optional[str] = None
     pmcid: Optional[str] = None
 
+    def merge(self, other: Optional["ArticleIds"]) -> "ArticleIds":
+        """Fill this record's missing identifiers from another one.
+
+        Examples:
+            >>> ArticleIds("10.1/x", pmcid="PMC1").merge(ArticleIds("10.1/X", pmid="7"))
+            ArticleIds(doi='10.1/x', pmid='7', pmcid='PMC1')
+            >>> ArticleIds("10.1/x", pmid="7").merge(None)
+            ArticleIds(doi='10.1/x', pmid='7', pmcid=None)
+        """
+        if other is None:
+            return self
+        return ArticleIds(
+            doi=self.doi, pmid=self.pmid or other.pmid, pmcid=self.pmcid or other.pmcid
+        )
+
 
 async def map_dois(
     client: httpx.AsyncClient,
@@ -122,12 +137,10 @@ async def map_dois(
     missing = [doi for key, doi in wanted.items() if key not in found or not found[key].pmid]
     if missing:
         for key, ids in (await _from_europe_pmc(client, missing)).items():
-            known = found.get(key)
-            found[key] = ArticleIds(
-                doi=wanted[key],
-                pmid=ids.pmid or (known.pmid if known else None),
-                pmcid=(known.pmcid if known else None) or ids.pmcid,
-            )
+            # A phrase query can match a DOI that was not asked about; only
+            # the requested ones are answered.
+            if key in wanted:
+                found[key] = ArticleIds(doi=wanted[key]).merge(found.get(key)).merge(ids)
     logger.info("Mapped %d of %d DOIs to PubMed identifiers", len(found), len(wanted))
     return found
 
@@ -142,6 +155,10 @@ async def _get_json(client: httpx.AsyncClient, url: str, params: dict) -> Option
     if not response.is_success:
         logger.warning("%s returned %d", url, response.status_code)
         return None
+    # A maintenance page can arrive as a 200 in HTML.
+    if not response.headers.get("content-type", "").startswith("application/json"):
+        logger.warning("%s answered with %s, not JSON", url, response.headers.get("content-type"))
+        return None
     return response.json()
 
 
@@ -150,7 +167,9 @@ async def _from_idconv(
 ) -> dict[str, ArticleIds]:
     """Ask NCBI's PMC ID converter about DOIs, in batches."""
     found: dict[str, ArticleIds] = {}
-    for batch in batched(dois, PMC_IDCONV_BATCH_SIZE):
+    # The converter takes a comma-separated list, so a DOI containing a comma
+    # (some older SICI DOIs do) is left to Europe PMC.
+    for batch in batched([doi for doi in dois if "," not in doi], PMC_IDCONV_BATCH_SIZE):
         params = {"ids": ",".join(batch), "format": "json", "tool": _TOOL, "idtype": "doi"}
         if email:
             params["email"] = email
@@ -188,7 +207,9 @@ def parse_idconv_records(records: list[dict]) -> dict[str, ArticleIds]:
 async def _from_europe_pmc(client: httpx.AsyncClient, dois: list[str]) -> dict[str, ArticleIds]:
     """Search Europe PMC for DOIs, several per query."""
     found: dict[str, ArticleIds] = {}
-    for batch in batched(dois, EUROPE_PMC_BATCH_SIZE):
+    # A double quote would end the phrase and break the query for its whole
+    # batch, so such a DOI is not looked up.
+    for batch in batched([doi for doi in dois if '"' not in doi], EUROPE_PMC_BATCH_SIZE):
         params = {
             "query": europe_pmc_doi_query(batch),
             "format": "json",
@@ -231,10 +252,6 @@ def parse_europe_pmc_results(results: list[dict]) -> dict[str, ArticleIds]:
         if not doi or not (hit.get("pmid") or hit.get("pmcid")):
             continue
         key = doi.lower()
-        known = found.get(key)
-        found[key] = ArticleIds(
-            doi=doi,
-            pmid=(known.pmid if known else None) or hit.get("pmid"),
-            pmcid=(known.pmcid if known else None) or hit.get("pmcid"),
-        )
+        hit_ids = ArticleIds(doi=doi, pmid=hit.get("pmid"), pmcid=hit.get("pmcid"))
+        found[key] = found[key].merge(hit_ids) if key in found else hit_ids
     return found

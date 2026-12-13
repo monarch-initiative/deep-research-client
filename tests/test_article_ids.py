@@ -172,6 +172,56 @@ def test_a_transient_failure_is_retried(transient):
     assert len(seen) == 2
 
 
+def test_a_service_that_stays_down_is_not_asked_again():
+    """After one batch uses up its retries, later batches skip that service.
+
+    Without this, an outage would cost every batch its retries: a 500-paper
+    search would wait through 25 Europe PMC batches of them.
+    """
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": []})
+        raise httpx.ReadTimeout("hanging")
+
+    dois = [f"10.1000/{i}" for i in range(EUROPE_PMC_BATCH_SIZE * 3)]
+    lookup, seen = _run(handler, dois)
+    assert sum(r.url.host == "www.ebi.ac.uk" for r in seen) == LOOKUP_ATTEMPTS
+    assert lookup.unanswered == {doi.lower() for doi in dois}
+
+
+def test_a_permanent_failure_does_not_stop_later_batches():
+    """A 400 on one batch is that batch's problem; the next batch is still asked."""
+    statuses = iter([400])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": []})
+        status = next(statuses, 200)
+        if status != 200:
+            return httpx.Response(status, text="bad query")
+        return httpx.Response(200, json={"resultList": {"result": []}})
+
+    dois = [f"10.1000/{i}" for i in range(EUROPE_PMC_BATCH_SIZE * 2)]
+    lookup, seen = _run(handler, dois)
+    assert sum(r.url.host == "www.ebi.ac.uk" for r in seen) == 2
+    assert len(lookup.unanswered) == EUROPE_PMC_BATCH_SIZE
+
+
+def test_a_pmcid_with_an_unknown_pmid_is_both_found_and_unanswered():
+    """The converter's PMCID is kept while the PMID stays unknown."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": [
+                {"doi": "10.1/x", "pmcid": "PMC1", "requested-id": "10.1/x"},
+            ]})
+        return httpx.Response(503, text="busy")
+
+    lookup, _ = _run(handler, ["10.1/x"])
+    assert lookup == DoiLookup(
+        found={"10.1/x": ArticleIds("10.1/x", None, "PMC1")}, unanswered={"10.1/x"}
+    )
+
+
 def test_europe_pmc_retry_settles_a_doi_the_converter_lacked():
     """A Europe PMC batch that fails once and then answers leaves nothing unanswered."""
     epmc = iter([httpx.Response(503, text="busy")])

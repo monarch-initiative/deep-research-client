@@ -523,7 +523,12 @@ The lookup works like this:
   the DOIs it could not settle. Those DOIs are listed in
   `run_metadata.pmid_lookup_failed`, so "lookup failed" is never confused
   with "has no PMID". The lookup never fails a report that has already been
-  paid for.
+  paid for. Once one request to a service has used up its retries, that
+  service is not asked again during the lookup, so an outage costs one
+  request's retries, not one per batch.
+- A DOI containing a double quote cannot go into a Europe PMC query, so unless
+  the ID converter maps it, it is always listed in `pmid_lookup_failed`, even
+  when both services are working.
 - Each lookup request has its own 30 s timeout, separate from `--timeout`.
 - `NCBI_EMAIL`, when set, is sent to NCBI as the contact address it asks for.
 - The Elicit key is not sent to either service.

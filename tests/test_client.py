@@ -453,22 +453,39 @@ def test_different_effective_params_get_different_cache_keys(first, second, tmp_
     )
 
 
-def test_changing_a_provider_default_changes_the_cache_key(monkeypatch, tmp_path):
+@pytest.fixture
+def elicit_extract_default(monkeypatch):
+    """Set ElicitParams' max_extract_papers default; restore it on teardown."""
+    from deep_research_client.provider_params import ElicitParams
+
+    def set_default(value: int) -> None:
+        monkeypatch.setattr(ElicitParams.model_fields["max_extract_papers"], "default", value)
+        ElicitParams.model_rebuild(force=True)
+
+    yield set_default
+    monkeypatch.undo()
+    ElicitParams.model_rebuild(force=True)
+
+
+def test_changing_a_provider_default_changes_the_cache_key(elicit_extract_default, tmp_path):
     """Raising a default is a cache miss, not an old report served as current.
 
     Elicit's defaults were raised from 50/10 to 500/40; a report cached under
     the old defaults must not answer a run made under the new ones.
     """
-    from deep_research_client import provider_params
+    from deep_research_client.provider_params import ElicitParams
 
     before = _cache_filename("elicit", tmp_path=tmp_path)
-    field = provider_params.ElicitParams.model_fields["max_extract_papers"]
-    monkeypatch.setattr(field, "default", 10)
-    provider_params.ElicitParams.model_rebuild(force=True)
-    try:
-        assert provider_params.ElicitParams().max_extract_papers == 10
-        assert _cache_filename("elicit", tmp_path=tmp_path) != before
-    finally:
-        monkeypatch.undo()
-        provider_params.ElicitParams.model_rebuild(force=True)
-    assert _cache_filename("elicit", tmp_path=tmp_path) == before
+    elicit_extract_default(10)
+    assert ElicitParams().max_extract_papers == 10
+    assert _cache_filename("elicit", tmp_path=tmp_path) != before
+
+
+def test_a_provider_without_a_params_model_keys_by_the_params_passed(tmp_path):
+    """A provider registered from outside has only the caller's params to key by."""
+    model, params = DeepResearchClient._cache_key("custom", "m", {"depth": 2})
+    assert (model, params) == ("m", {"depth": 2})
+    assert DeepResearchClient._cache_key("custom") == (None, None)
+    assert _cache_filename("custom", "m", {"depth": 2}, tmp_path=tmp_path) != _cache_filename(
+        "custom", "m", {"depth": 3}, tmp_path=tmp_path
+    )

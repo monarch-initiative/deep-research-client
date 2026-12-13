@@ -127,8 +127,11 @@ class DoiLookup:
     A DOI can end up three ways. It maps (it is in ``found``). The services
     answered and know no PMID for it, which is a finding: it is in neither
     collection. Or the services could not be asked, because a request still
-    failed after its retries, or the DOI cannot be put in a query. Then
-    whether it has a PMID is unknown, and it is in ``unanswered``.
+    failed after its retries, or the DOI cannot be put in a query (one with a
+    double quote never goes to Europe PMC). Then whether it has a PMID is
+    unknown, and it is in ``unanswered``. A DOI can be in both: the ID
+    converter gave it a PMCID but no PMID, and Europe PMC could not be asked,
+    so its PMCID is known and its PMID is not.
 
     Attributes:
         found: ``ArticleIds`` keyed by lowercased DOI, for DOIs with a PMID or PMCID.
@@ -189,11 +192,27 @@ def _is_transient(status_code: int) -> bool:
     return status_code == 429 or status_code >= 500
 
 
-async def _get_json(client: httpx.AsyncClient, url: str, params: dict) -> Optional[dict]:
-    """GET a JSON document, retrying transient failures; None when it cannot be had.
+@dataclass
+class _Answer:
+    """What one lookup request came back with.
+
+    Attributes:
+        payload: The JSON document, or None when the request failed.
+        service_down: True when transient failures used up every retry. The
+            service is then treated as down for the rest of the lookup, rather
+            than paying the retries again for each remaining batch.
+    """
+
+    payload: Optional[dict] = None
+    service_down: bool = False
+
+
+async def _get_json(client: httpx.AsyncClient, url: str, params: dict) -> _Answer:
+    """GET a JSON document, retrying transient failures.
 
     Each failure is logged. A permanent one (another 4xx, or a body that is
-    not JSON, such as a maintenance page) is not retried.
+    not JSON, such as a maintenance page) is not retried, and does not mark
+    the service down: the next batch may well succeed.
     """
     attempt = 0
     while True:
@@ -210,15 +229,18 @@ async def _get_json(client: httpx.AsyncClient, url: str, params: dict) -> Option
                     logger.warning(
                         "%s answered with %s, not JSON", url, response.headers.get("content-type")
                     )
-                    return None
-                return response.json()
+                    return _Answer()
+                return _Answer(payload=response.json())
             if not _is_transient(response.status_code):
                 logger.warning("%s returned %d; not retried", url, response.status_code)
-                return None
+                return _Answer()
             failure = f"HTTP {response.status_code}"
         if attempt == LOOKUP_ATTEMPTS:
-            logger.warning("%s failed %d times (last: %s); giving up", url, attempt, failure)
-            return None
+            logger.warning(
+                "%s failed %d times (last: %s); not asking it again in this lookup",
+                url, attempt, failure,
+            )
+            return _Answer(service_down=True)
         logger.info("%s failed (%s); retry %d of %d", url, failure, attempt, LOOKUP_ATTEMPTS - 1)
         await asyncio.sleep(LOOKUP_BACKOFF * 2 ** (attempt - 1))
 
@@ -234,10 +256,12 @@ async def _from_idconv(
         params = {"ids": ",".join(batch), "format": "json", "tool": _TOOL, "idtype": "doi"}
         if email:
             params["email"] = email
-        payload = await _get_json(client, PMC_IDCONV_URL, params)
-        if payload is None:
+        answer = await _get_json(client, PMC_IDCONV_URL, params)
+        if answer.service_down:
+            break
+        if answer.payload is None:
             continue
-        found.update(parse_idconv_records(payload.get("records") or []))
+        found.update(parse_idconv_records(answer.payload.get("records") or []))
     return found
 
 
@@ -285,11 +309,15 @@ async def _from_europe_pmc(
             "resultType": "lite",
             "pageSize": 1000,
         }
-        payload = await _get_json(client, EUROPE_PMC_SEARCH_URL, params)
-        if payload is None:
+        answer = await _get_json(client, EUROPE_PMC_SEARCH_URL, params)
+        if answer.service_down:
+            break
+        if answer.payload is None:
             continue
         answered.update(doi.lower() for doi in batch)
-        found.update(parse_europe_pmc_results(payload.get("resultList", {}).get("result") or []))
+        found.update(
+            parse_europe_pmc_results(answer.payload.get("resultList", {}).get("result") or [])
+        )
     return found, answered
 
 

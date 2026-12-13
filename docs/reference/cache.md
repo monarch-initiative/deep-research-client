@@ -23,7 +23,12 @@ when 40 is the default) give one key, and so do `--model search` and
 `--model "Elicit Paper Search"`. Changing a provider's default, whether a
 parameter or the default model, gives a new key. A report made under the old
 default is then a cache miss rather than being served as if it were current.
-Upgrading to a release that changes a default re-runs those queries once.
+
+The release that introduced this key (0.2.20) changed the key of **every**
+cached entry for every built-in provider, not only for providers whose
+defaults changed. After upgrading, each previously cached query is a miss
+once, and re-runs (and is paid for) the first time it is asked again. The old
+files stay in the cache directory and can be deleted.
 A provider registered from outside the package has no parameter model, so its
 key holds only the parameters the caller passed.
 

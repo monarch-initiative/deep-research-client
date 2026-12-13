@@ -4,11 +4,11 @@
 
 # deep-research-client
 
-A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, OpenRouter (any model it serves), Consensus Academic Search, Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, Biomni (biomedical co-scientist), and ToxIndex (toxicology document search and Sage conversation retrieval).
+A simple Python wrapper for multiple deep research tools including OpenAI Deep Research, Edison Scientific (formerly FutureHouse Falcon), Asta scientific corpus retrieval, Perplexity AI, OpenRouter (any model it serves), Consensus Academic Search, Elicit (research reports and paper search), Cyberian agent-based research, OpenScientist autonomous research, Claude Code, Claude Managed Agents, Google Antigravity, Biomni (biomedical co-scientist), and ToxIndex (toxicology document search and Sage conversation retrieval).
 
 ## Features
 
-- 🔍 **Multiple Providers**: Support for OpenAI Deep Research, Edison Scientific, Asta, Perplexity AI, Consensus, Cyberian (agent-based), OpenScientist (autonomous), Claude Code (local CLI), Claude Managed Agents (hosted sandbox), Google Antigravity (local CLI), Unsloth Studio (local open models), OpenRouter (any model it serves), and Biomni (biomedical co-scientist)
+- 🔍 **Multiple Providers**: Support for OpenAI Deep Research, Edison Scientific, Asta, Perplexity AI, Consensus, Elicit, Cyberian (agent-based), OpenScientist (autonomous), Claude Code (local CLI), Claude Managed Agents (hosted sandbox), Google Antigravity (local CLI), Unsloth Studio (local open models), OpenRouter (any model it serves), and Biomni (biomedical co-scientist)
 - 📚 **Rich Output**: Returns comprehensive markdown reports with citations
 - 💾 **Smart Caching**: File-based caching to avoid expensive re-queries
 - 🔧 **Simple Configuration**: Auto-detects providers from environment variables
@@ -71,6 +71,9 @@ export OPENROUTER_API_KEY="sk-or-v1-..."
 
 # For Consensus AI (requires application approval)
 export CONSENSUS_API_KEY="your-consensus-key"
+
+# For Elicit (Pro plan or above; key from https://elicit.com/settings)
+export ELICIT_API_KEY="elk_live_..."
 
 # For OpenScientist (autonomous research agent) - see setup guide below
 export OPENSCIENTIST_API_KEY="name:secret"
@@ -1102,6 +1105,8 @@ deep-research-client research "AI trends" --provider openai --model o4-mini
 | **OpenRouter** | any other model ID | – | varies | varies | varies | Any model, with OpenRouter's web search added |
 | **Edison** | `Edison Scientific Literature` | falcon, edison, eds, science | 💰💰💰 | 🐌 | - | Scientific literature focus |
 | **Consensus** | `Consensus Academic Search` | consensus, academic, papers, c | 💰 | ⚡ | - | Peer-reviewed papers only |
+| **Elicit** | `Elicit Research Report` | report, elicit, elicit-report | 💰💰 | 🐌 | - | Report with full-text extraction (40 papers by default); PMID-first citations |
+| **Elicit** | `Elicit Paper Search` | search, papers, elicit-search | 💰 | ⚡ | - | Filterable paper list, no synthesis |
 
 **Cost Legend:** 💰 = Low, 💰💰 = Medium, 💰💰💰 = High, 💰💰💰💰 = Very High
 **Speed Legend:** ⚡ = Fast, ⏳ = Medium, 🐌 = Slow, 🐢 = Very Slow
@@ -1113,7 +1118,7 @@ Each model has different capabilities:
 | Capability | Models |
 |------------|--------|
 | **Web Search** | OpenAI (o3, o4-mini), Perplexity (all) |
-| **Academic Search** | Edison, Consensus |
+| **Academic Search** | Edison, Consensus, Elicit |
 | **Scientific Literature** | Edison |
 | **Real-time Data** | OpenAI (all), Perplexity (all) |
 | **Citation Tracking** | All providers |
@@ -1181,6 +1186,7 @@ fast_models = openai_cards.get_models_by_time(TimeEstimate.FAST)
 **For academic/scientific research:**
 - Edison (scientific literature focused, powered by PaperQA3)
 - Consensus (peer-reviewed papers only)
+- Elicit (report that extracts data from full texts; `--model search` for a paper list)
 
 **Budget considerations:**
 ```bash
@@ -1202,6 +1208,7 @@ deep-research-client research "simple question" --provider perplexity --model so
 | Edison | `EDISON_API_KEY` + `edison` extra | Edison Scientific Literature | Scientific literature focus, powered by PaperQA3; preserves output figures and files |
 | Perplexity | `PERPLEXITY_API_KEY` | sonar-deep-research | Real-time web search, recent sources |
 | Consensus | `CONSENSUS_API_KEY` | Consensus Academic Search | Peer-reviewed academic papers, evidence-based research |
+| Elicit | `ELICIT_API_KEY` (Pro plan or above) | Elicit Research Report; Elicit Paper Search | Report with study tables from full-text extraction and DOI references; fast filterable paper search; see the [provider reference](docs/reference/providers.md#elicit) |
 | OpenScientist | `OPENSCIENTIST_API_KEY` | openscientist-autonomous | Iterative hypothesis-driven research, PubMed PMID citations, preserves useful artifacts |
 | ToolUniverse | `TOOLUNIVERSE_API_KEY` or `OPENAI_API_KEY` + optional extra | tooluniverse-coscientist | Local co-scientist, scientific database tools, hypothesis investigation and Python execution |
 | OpenRouter | `OPENROUTER_API_KEY` | perplexity/sonar-deep-research by default; any OpenRouter model ID | One key for several hundred models; web search added to models that have none; see the [provider reference](docs/reference/providers.md#openrouter) |

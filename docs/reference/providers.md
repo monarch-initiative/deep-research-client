@@ -12,6 +12,7 @@ Complete reference for all supported research providers.
 | Edison | `EDISON_API_KEY` + `edison` extra | Scientific literature | Slow |
 | Asta | `ASTA_API_KEY` | Semantic Scholar-scale literature retrieval + snippets | Fast |
 | Consensus | `CONSENSUS_API_KEY` | Academic papers | Fast |
+| Elicit | `ELICIT_API_KEY` (Pro plan or above) | Literature report with full-text extraction; paper search | Slow (report), Fast (search) |
 | OpenScientist | `OPENSCIENTIST_API_KEY` | Autonomous research, PMID citations | Very slow |
 | Cyberian | (local agents) | Agent-based, thorough | Very slow |
 | Claude Code | (local `claude` CLI) | Agentic web research, no API key | Slow |
@@ -67,6 +68,7 @@ and the value is recorded in the report's `provider_config.timeout`.
 | Edison (Falcon) | How long to wait for the task before cancelling it (`EdisonTaskTimeoutError`) | 2400 s |
 | Asta | Read timeout on each HTTP request | 180 s |
 | Consensus | Read timeout on each HTTP request | 600 s |
+| Elicit | How long a report may take, polling included, before the run stops waiting (the session keeps running in Elicit; `--param session_id=` collects it later). For `--model search`, the timeout on the one search request | 1800 s (report), 60 s (search) |
 | OpenScientist | How long to wait for the job before cancelling it. The `timeout` provider parameter overrides the config timeout, so passing both `--timeout` and `--param timeout=` is rejected | 3600 s |
 | Cyberian | How long cyberian waits for the agent to finish each workflow task | 1800 s |
 | Claude Code | How long the whole `claude` run may take before it is killed | 1800 s |
@@ -416,6 +418,160 @@ Note: Requires application approval.
 - **Cost**: Low
 - **Speed**: Seconds
 - **Capabilities**: Academic papers only, evidence-based summaries
+
+---
+
+## Elicit
+
+[Elicit](https://elicit.com) searches its paper corpus (or PubMed), screens
+and reads the most relevant papers in full, extracts data from them, and writes
+a cited report. The provider calls Elicit's API v2
+([docs](https://docs.elicit.com/)) with an API key; there is no browser
+sign-in.
+
+### Setup
+
+```bash
+export ELICIT_API_KEY="elk_live_..."   # create one at https://elicit.com/settings
+```
+
+API access needs an Elicit **Pro** plan or above; Basic and Plus keys get 403.
+
+### Models
+
+The model picks the endpoint:
+
+| Model | Aliases | Endpoint | Description |
+|-------|---------|----------|-------------|
+| `Elicit Research Report` (default) | report, elicit, elicit-report | `POST /sessions/reports`, then `GET /sessions/reports/{id}` | Asynchronous report: search, screening, full-text extraction, cited write-up. Usually 5-15 minutes |
+| `Elicit Paper Search` | search, papers, elicit-search | `POST /search/papers` | One synchronous search; lists papers with abstracts, DOI and PMID links. No synthesis |
+
+```bash
+# A research report
+deep-research-client research "Does PCSK9 loss of function lower LDL cholesterol in humans?" \
+  --provider elicit --param max_search_papers=20 --param max_extract_papers=5
+
+# A paper list, RCTs since 2020, from PubMed
+deep-research-client research "SGLT2 inhibitors HFpEF hospitalisation" \
+  --provider elicit --model search \
+  --param corpus=pubmed --param type_tags=RCT --param min_year=2020 --param max_results=30
+```
+
+### Parameters
+
+| Parameter | Applies to | Default | Meaning |
+|-----------|------------|---------|---------|
+| `max_search_papers` | report | 500 | Papers the report gathers in its search stage (Elicit allows 1-1000) |
+| `max_extract_papers` | report | 40 | Papers the report reads in full, extracts data from and cites (Elicit allows 1-80) |
+| `map_pubmed_ids` | both | true | Look up a PMID and PMCID for each cited DOI, so citations lead with a PMID |
+| `poll_interval` | report | 30 | Seconds between status checks (10-300; Elicit asks for 30-60) |
+| `session_id` | report | unset | Collect an existing report session instead of starting one |
+| `max_results` | search | 20 | Papers to return (plan caps: Pro 300, Scale 500) |
+| `corpus` | search | `elicit` | `elicit` or `pubmed` |
+| `search_mode` | search | `semantic` | `semantic`, or `keyword` (Lucene syntax for `elicit`, PubMed syntax for `pubmed`) |
+| `min_year`, `max_year` | search | unset | Publication year bounds |
+| `type_tags` | search | unset | Any of `Review`, `Meta-Analysis`, `Systematic Review`, `RCT`, `Longitudinal` |
+
+Elicit rejects filters (`min_year`, `max_year`, `type_tags`) with keyword
+search, and so does the parameter model.
+
+#### How many papers a report uses
+
+`max_extract_papers` sets how many papers a report reads in full, extracts
+from, and cites. Elicit's own defaults are 50 searched and 10 extracted. With
+those, every report in the dismech trial (dismech#21338) cited exactly 10
+papers. The provider asks for 500 and 40 instead. Elicit's request schema
+allows `maxSearchPapers` 1-1000 and `maxExtractPapers` 1-80. Its docs state
+neither bound, but a request outside them gets a 400 that names them. The
+documented per-plan caps (Pro 300 results per search request, and the
+systematic-review limits) do not apply to reports. A larger report takes
+longer and uses more of the plan's quota. Lower the counts for a quick
+answer, or raise `max_extract_papers` to 80 for the widest coverage.
+On a Pro plan, one report at the 500/40 defaults took about 8 minutes, and
+`/usage` did not move off its whole percentage. So a report at these defaults
+costs under 1% of the monthly allowance.
+
+### Output
+
+A report run returns Elicit's title, abstract and report body. The body
+includes tables of the included studies and inline citations of the form
+`[Author et al., 2017]`. Elicit's internal anchors to its extraction cells are
+stripped. References come from the session's APA export (`txtUrl`), one per
+citation. The report records the session as `provider_job_id`, and the
+Elicit page for it as `provider_job_url`. That page is private to the key's
+owner.
+
+Elicit gives each reference only as a DOI. The provider looks each DOI up and
+writes the citation PMID-first, with the DOI kept alongside, and the PMCID when
+there is one:
+
+```
+PMID:15201594 A. P. Anandarajah, & C. Ritchlin. (2004). Pathogenesis of psoriatic arthritis. Current Opinion in Rheumatology. https://doi.org/10.1097/01.bor.0000129718.13939.81%3C
+```
+
+The lookup works like this:
+
+- It asks NCBI's PMC ID converter first, 200 DOIs per request.
+- The ID converter knows only articles deposited in PMC, so the DOIs it does
+  not map are then searched in Europe PMC, 20 DOIs per query. Europe PMC
+  covers MEDLINE.
+- A DOI neither service knows keeps its DOI-only citation.
+- A transient failure (connection error, timeout, 429 or 5xx) is retried up
+  to 3 tries in all, waiting 1 s and then 2 s. A 4xx other than 429, or a
+  body that is not JSON, is not retried.
+- When a lookup still fails, the report is kept, with DOI-only citations for
+  the DOIs it could not settle. Those DOIs are listed in
+  `run_metadata.pmid_lookup_failed`, so "lookup failed" is never confused
+  with "has no PMID". The lookup never fails a report that has already been
+  paid for. Once one request to a service has used up its retries, that
+  service is not asked again during the lookup, so an outage costs one
+  request's retries, not one per batch.
+- A DOI containing a double quote cannot go into a Europe PMC query, so unless
+  the ID converter maps it, it is always listed in `pmid_lookup_failed`, even
+  when both services are working.
+- Each lookup request has its own 30 s timeout, separate from `--timeout`.
+- `NCBI_EMAIL`, when set, is sent to NCBI as the contact address it asks for.
+- The Elicit key is not sent to either service.
+- `run_metadata` counts `references_with_doi` and `references_with_pmid`.
+- `--param map_pubmed_ids=false` turns the lookup off.
+
+A DOI is written into a URL percent-encoded, and read back out of one decoded.
+Some real DOIs contain characters a URL cannot carry:
+`10.1097/01.bor.0000129718.13939.81<` ends in `<`, and a link has to write it
+as `%3C`. Reference validation decodes a DOI it reads out of a doi.org (or
+publisher) URL, so it looks up the registered DOI rather than one ending in a
+literal `%3C`.
+
+A search run lists papers in Elicit's relevance order, with authors, year,
+venue, study-type tags, DOI and PubMed links, and the abstract. Each paper is
+one citation. Elicit gives a PMID for many papers itself, and papers without
+one go through the same DOI lookup.
+
+### Failures
+
+| Elicit says | Raised as |
+|-------------|-----------|
+| 401, or 403 (plan has no API access) | `ProviderAuthError` |
+| 402 (`credits_exhausted` / `spend_limit_reached`) | `ProviderQuotaError`, with Elicit's `resetsAt` |
+| Session `pausedForInsufficientQuota` | `ProviderQuotaError` naming the session; resume it in Elicit, then `--param session_id=` |
+| Session `failed` | `ProviderError` with Elicit's `error.code` and message |
+| 429 | `ProviderRateLimitError` (Elicit allows 100 requests a minute per IP, and blocks for 5 minutes after) |
+| Report still running at the deadline | `ProviderTimeoutError` naming `--param session_id=<id>` |
+| Network errors or 5xx while reading a running session | Retried up to 3 times in a row, then `ProviderTransientError` naming `--param session_id=<id>` |
+| No answer to the create request | `ProviderTimeoutError`; a session may exist anyway, so check Elicit before re-running |
+| Reference export unreachable or expired | The report is returned without references, with a warning |
+
+Creating a report is not idempotent, so a failed create is not retried.
+`deep-research-client providers --check` reads `GET /usage` and reports the
+share of the plan's usage already spent.
+
+### Characteristics
+
+- **Cost**: Elicit's Pro plan or above; each report uses plan quota. Elicit
+  does not publish a per-call price, and `GET /usage` gives only the percentage
+  used. Paper search is cheap.
+- **Speed**: Reports take minutes (5-15 is typical); search takes seconds
+- **Capabilities**: Academic literature only, full-text data extraction, cited synthesis
 
 ---
 

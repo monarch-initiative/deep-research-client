@@ -530,6 +530,89 @@ def create_asta_model_cards() -> ProviderModelCards:
     )
 
 
+#: Name of the Elicit report card, which is also the provider's default model.
+ELICIT_REPORT_MODEL = "Elicit Research Report"
+#: Name of the Elicit paper-search card.
+ELICIT_SEARCH_MODEL = "Elicit Paper Search"
+
+
+def create_elicit_model_cards() -> ProviderModelCards:
+    """Create model cards for the Elicit provider: a report and a paper search.
+
+    >>> cards = create_elicit_model_cards()
+    >>> cards.get_model_card_by_alias("search").name
+    'Elicit Paper Search'
+    >>> cards.default_model
+    'Elicit Research Report'
+    """
+    report = ModelCard(
+        name=ELICIT_REPORT_MODEL,
+        display_name="Elicit Research Report",
+        description=(
+            "Elicit's research report: searches its 125M+ paper corpus, screens "
+            "and reads the most relevant papers in full, extracts data from them "
+            "and writes a cited report. Runs asynchronously on Elicit's servers."
+        ),
+        cost_level=CostLevel.MEDIUM,
+        time_estimate=TimeEstimate.SLOW,
+        capabilities=[
+            ResearchCapability.academic_search,
+            ResearchCapability.scientific_literature,
+            ResearchCapability.citation_tracking,
+            ResearchCapability.evidence_synthesis,
+        ],
+        archetype=ProviderArchetype.synthesizer,
+        resources=[ResearchResource.semantic_scholar, ResearchResource.pubmed],
+        aliases=["report", "elicit", "elicit-report"],
+        pricing_notes=(
+            "Needs an Elicit Pro plan or above for API access; each report uses "
+            "plan quota (Elicit does not publish a per-call price)"
+        ),
+        use_cases=[
+            "Literature review of a focused research question",
+            "Evidence summary with full-text extraction",
+        ],
+        limitations=[
+            "Academic literature only",
+            "Typically 5-15 minutes per report",
+            "Elicit cites by DOI only; PMIDs are looked up afterwards and some DOIs have none",
+        ],
+    )
+    search = ModelCard(
+        name=ELICIT_SEARCH_MODEL,
+        display_name="Elicit Paper Search",
+        description=(
+            "Elicit's paper search over its own corpus or PubMed, returned as a "
+            "ranked list of papers with abstracts, without synthesis."
+        ),
+        cost_level=CostLevel.LOW,
+        time_estimate=TimeEstimate.FAST,
+        capabilities=[
+            ResearchCapability.academic_search,
+            ResearchCapability.scientific_literature,
+            ResearchCapability.citation_tracking,
+            ResearchCapability.retrieval_only,
+        ],
+        archetype=ProviderArchetype.retriever,
+        resources=[ResearchResource.semantic_scholar, ResearchResource.pubmed],
+        aliases=["search", "papers", "elicit-search"],
+        pricing_notes="Needs an Elicit Pro plan or above for API access",
+        use_cases=[
+            "Literature discovery",
+            "Paper triage with study-type and year filters",
+        ],
+        limitations=[
+            "No synthesis step",
+            "Results per request capped by plan (Pro 300, Scale 500)",
+        ],
+    )
+    return ProviderModelCards(
+        provider_name="elicit",
+        default_model=ELICIT_REPORT_MODEL,
+        models={ELICIT_REPORT_MODEL: report, ELICIT_SEARCH_MODEL: search},
+    )
+
+
 def create_consensus_model_cards() -> ProviderModelCards:
     """Create model cards for Consensus provider."""
 
@@ -1382,6 +1465,7 @@ PROVIDER_MODEL_CARDS: Dict[str, ProviderModelCards] = {
     "falcon": create_falcon_model_cards(),
     "asta": create_asta_model_cards(),
     "consensus": create_consensus_model_cards(),
+    "elicit": create_elicit_model_cards(),
     "openscientist": create_openscientist_model_cards(),
     "claude_code": create_claude_code_model_cards(),
     "claude_managed": create_claude_managed_model_cards(),

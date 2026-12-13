@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Iterable, Optional, Sequence, Union
 
 import httpx
 
+from ..article_ids import PMC_IDCONV_BATCH_SIZE, PMC_IDCONV_URL
 from .extraction import FoundReference, QuotedClaim, extract_quoted_claims, extract_references
 from .models import (
     ReferenceCheck,
@@ -618,14 +619,6 @@ class ReferenceValidator:
             source_content_type=source_content_type,
             message=result.message,
         )
-
-
-PMC_IDCONV_URL = "https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/"
-
-# NCBI caps the ID converter at 200 identifiers per request. Past that the
-# service errors, which would otherwise turn a large bibliography into a
-# report-wide "could not reach the service" that is not true.
-PMC_IDCONV_BATCH_SIZE = 200
 
 
 def resolve_pmc_accessions(

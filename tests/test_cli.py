@@ -510,7 +510,7 @@ def test_models_intersects_filters_rather_than_honouring_only_the_first():
     assert "BIOMNI" in both.output and "BIOMNI" in archetype_only.output
     # A conjunction with no overlap must say so rather than list one side.
     empty = runner.invoke(
-        app, ["models", "--archetype", "retriever", "--resource", "pubmed"]
+        app, ["models", "--archetype", "retriever", "--resource", "general_web"]
     )
     assert empty.exit_code == 0, empty.output
     assert "No models match" in empty.output

@@ -408,3 +408,84 @@ def test_a_registered_stub_still_says_why_it_cannot_run():
     assert client.registry.get_provider("deeper_med") is not None
     assert "deeper_med" not in client.get_available_providers()
     assert "arxiv.org" in client.unregistered_reason("deeper_med").lower()
+
+
+def _cache_filename(provider: str, model=None, params=None, tmp_path=None) -> str:
+    """The cache file a run with this provider, model and params would use."""
+    from deep_research_client.cache import CacheManager
+
+    cache = CacheManager(CacheConfig(enabled=True, directory=str(tmp_path)))
+    key_model, key_params = DeepResearchClient._cache_key(provider, model, params)
+    return cache._get_cache_filename("q", provider, key_model, key_params)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        # A default written out is the same run as the default left implicit.
+        ((None, None), (None, {"max_extract_papers": 40})),
+        ((None, {"max_search_papers": "500"}), (None, {"max_search_papers": 500})),
+        # An alias, the full model name, and no model (the default) are one model.
+        (("search", None), ("Elicit Paper Search", None)),
+        ((None, None), ("report", None)),
+    ],
+)
+def test_identical_effective_params_share_a_cache_key(first, second, tmp_path):
+    """Runs that would do the same thing read the same cache entry."""
+    assert _cache_filename("elicit", *first, tmp_path=tmp_path) == _cache_filename(
+        "elicit", *second, tmp_path=tmp_path
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ((None, None), (None, {"max_extract_papers": 10})),
+        ((None, None), (None, {"max_search_papers": 50})),
+        ((None, None), ("search", None)),
+        (("search", None), ("search", {"corpus": "pubmed"})),
+    ],
+)
+def test_different_effective_params_get_different_cache_keys(first, second, tmp_path):
+    """A run that would do something different never reads another's entry."""
+    assert _cache_filename("elicit", *first, tmp_path=tmp_path) != _cache_filename(
+        "elicit", *second, tmp_path=tmp_path
+    )
+
+
+@pytest.fixture
+def elicit_extract_default(monkeypatch):
+    """Set ElicitParams' max_extract_papers default; restore it on teardown."""
+    from deep_research_client.provider_params import ElicitParams
+
+    def set_default(value: int) -> None:
+        monkeypatch.setattr(ElicitParams.model_fields["max_extract_papers"], "default", value)
+        ElicitParams.model_rebuild(force=True)
+
+    yield set_default
+    monkeypatch.undo()
+    ElicitParams.model_rebuild(force=True)
+
+
+def test_changing_a_provider_default_changes_the_cache_key(elicit_extract_default, tmp_path):
+    """Raising a default is a cache miss, not an old report served as current.
+
+    Elicit's defaults were raised from 50/10 to 500/40; a report cached under
+    the old defaults must not answer a run made under the new ones.
+    """
+    from deep_research_client.provider_params import ElicitParams
+
+    before = _cache_filename("elicit", tmp_path=tmp_path)
+    elicit_extract_default(10)
+    assert ElicitParams().max_extract_papers == 10
+    assert _cache_filename("elicit", tmp_path=tmp_path) != before
+
+
+def test_a_provider_without_a_params_model_keys_by_the_params_passed(tmp_path):
+    """A provider registered from outside has only the caller's params to key by."""
+    model, params = DeepResearchClient._cache_key("custom", "m", {"depth": 2})
+    assert (model, params) == ("m", {"depth": 2})
+    assert DeepResearchClient._cache_key("custom") == (None, None)
+    assert _cache_filename("custom", "m", {"depth": 2}, tmp_path=tmp_path) != _cache_filename(
+        "custom", "m", {"depth": 3}, tmp_path=tmp_path
+    )

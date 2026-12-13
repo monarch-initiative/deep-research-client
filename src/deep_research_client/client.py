@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import json
 import logging
 import os
 import time
@@ -23,9 +24,15 @@ from .models import (
     CacheConfig,
     QueryMetadata,
 )
+from .model_cards import PROVIDER_MODEL_CARDS
 from .ontologies import OntologyConfig
 from .providers import ProviderRegistry, ResearchProvider
-from .provider_params import BaseProviderParams, create_provider_params, normalize_list_params
+from .provider_params import (
+    PROVIDER_PARAMS_REGISTRY,
+    BaseProviderParams,
+    create_provider_params,
+    normalize_list_params,
+)
 
 _TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
 
@@ -67,6 +74,7 @@ PROVIDER_CLASS_PATHS: dict[str, tuple[str, str]] = {
     "asta": ("deep_research_client.providers.asta", "AstaProvider"),
     "perplexity": ("deep_research_client.providers.perplexity", "PerplexityProvider"),
     "consensus": ("deep_research_client.providers.consensus", "ConsensusProvider"),
+    "elicit": ("deep_research_client.providers.elicit", "ElicitProvider"),
     "cyberian": ("deep_research_client.providers.cyberian", "CyberianProvider"),
     "openscientist": ("deep_research_client.providers.openscientist", "OpenScientistProvider"),
     "claude_code": ("deep_research_client.providers.claude_code", "ClaudeCodeProvider"),
@@ -210,6 +218,12 @@ class DeepResearchClient:
                 enabled=True
             )
             self.registry.register(self._create_provider("consensus", config))
+
+        # Elicit provider - research reports and paper search (Pro plan or above)
+        elicit_key = os.getenv("ELICIT_API_KEY")
+        if elicit_key:
+            config = ProviderConfig(name="elicit", api_key=elicit_key, enabled=True)
+            self.registry.register(self._create_provider("elicit", config))
 
         # OpenScientist provider
         openscientist_key = os.getenv("OPENSCIENTIST_API_KEY")
@@ -594,6 +608,56 @@ class DeepResearchClient:
             effective_params["_cache_version"] = "smolagents-tooluniverse-v2"
 
         return effective_params or None
+
+    @staticmethod
+    def _cache_key(
+        provider_name: str,
+        model: Optional[str] = None,
+        provider_params: Optional[dict] = None,
+    ) -> tuple[Optional[str], Optional[dict]]:
+        """The model and parameters a cache entry is keyed by.
+
+        Keyed by what the run will actually use, not only by what the caller
+        typed: the model is resolved through the provider's model cards (an
+        alias and its full name are one key, and no model means the default
+        model), and the parameters include every provider default. So changing
+        a provider's defaults, or its default model, is a cache miss rather
+        than an old report served as if it were current.
+
+        Args:
+            provider_name: Name of the provider whose cache entry is wanted.
+            model: Model or alias the caller asked for, if any.
+            provider_params: Provider-specific parameters for this run.
+
+        Returns:
+            The model and parameters to pass to the cache.
+
+        Examples:
+            >>> model, params = DeepResearchClient._cache_key("elicit", "search")
+            >>> model
+            'Elicit Paper Search'
+            >>> '"max_extract_papers": 40' in params["_resolved_params"]
+            True
+        """
+        cards = PROVIDER_MODEL_CARDS.get(provider_name)
+        if cards is not None:
+            model = (cards.resolve_model_name(model) or model) if model else cards.default_model
+        key_params = dict(
+            DeepResearchClient._get_cache_provider_params(provider_name, provider_params) or {}
+        )
+        # A provider registered from outside has no params model, so what the
+        # caller passed is all there is to key by.
+        if provider_name in PROVIDER_PARAMS_REGISTRY:
+            resolved = create_provider_params(provider_name, provider_params=provider_params)
+            # The resolved model holds every field, explicit or defaulted, so the
+            # raw spellings are dropped: a default written out and one left
+            # implicit are the same run. What is not a field (a cache version,
+            # a prompt fingerprint) stays.
+            key_params = {k: v for k, v in key_params.items() if k not in type(resolved).model_fields}
+            key_params["_resolved_params"] = json.dumps(
+                resolved.model_dump(mode="json", exclude={"model"}), sort_keys=True, default=str
+            )
+        return model, key_params or None
 
     def get_default_provider(self, env: Optional[Mapping[str, str]] = None) -> Optional[str]:
         """Return the implicit default provider name, or None when one must be named.
@@ -1157,8 +1221,7 @@ class DeepResearchClient:
                 # the run fails exactly as it did before any of this, which is
                 # what keeps the default, no-fallback path byte-identical.
                 served = await serve_cached(
-                    candidate, effective_model,
-                    self._get_cache_provider_params(candidate, effective_params), exc,
+                    candidate, *self._cache_key(candidate, effective_model, effective_params), exc,
                 )
                 if served is not None:
                     return served
@@ -1172,10 +1235,10 @@ class DeepResearchClient:
             # The ordinary read, for a provider we were able to prepare.
             # Parameter validation runs first, so a caller error comes from
             # the provider's validation path rather than cache computation.
-            cache_provider_params = self._get_cache_provider_params(candidate, effective_params)
-            served = await serve_cached(
-                candidate, effective_model, cache_provider_params
+            cache_model, cache_provider_params = self._cache_key(
+                candidate, effective_model, effective_params
             )
+            served = await serve_cached(candidate, cache_model, cache_provider_params)
             if served is not None:
                 return served
 
@@ -1250,7 +1313,7 @@ class DeepResearchClient:
             # query, turning one failed retrieval into a permanent one (#52).
             if result.answer_successful is not False:
                 await self.cache.set(
-                    query, candidate, result, effective_model, cache_provider_params
+                    query, candidate, result, cache_model, cache_provider_params
                 )
             else:
                 logger.warning(

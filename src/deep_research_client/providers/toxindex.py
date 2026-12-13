@@ -35,6 +35,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from . import ResearchProvider
+from ..article_ids import doi_from_url, doi_url
 from ..exceptions import (
     MAX_DETAIL_CHARS,
     ProviderNotConfiguredError,
@@ -219,10 +220,11 @@ class KilnPublicationMetadata(BaseModel):
         if not isinstance(value, str):
             return None
         cleaned = value.strip()
-        for prefix in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:"):
-            if cleaned.casefold().startswith(prefix):
-                cleaned = cleaned[len(prefix) :].strip()
-                break
+        from_url = doi_from_url(cleaned)
+        if from_url is not None:
+            return from_url
+        if cleaned.casefold().startswith("doi:"):
+            cleaned = cleaned[len("doi:") :].strip()
         return cleaned or None
 
     def canonical_id(self) -> Optional[str]:
@@ -269,7 +271,7 @@ class KilnPublicationMetadata(BaseModel):
         clickable link lands on the publisher's version of record.
         """
         if self.doi:
-            return f"https://doi.org/{self.doi}"
+            return doi_url(self.doi)
         if self.pmid:
             return f"https://pubmed.ncbi.nlm.nih.gov/{self.pmid}/"
         if self.pmcid:

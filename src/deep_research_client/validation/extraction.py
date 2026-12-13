@@ -7,6 +7,7 @@ resolution of the extracted identifiers lives in
 """
 
 import re
+from urllib.parse import unquote
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
@@ -213,6 +214,15 @@ def normalize_doi(doi: str, from_url: bool = False) -> str:
         '10.1186/s12964-023-01120-5'
         >>> normalize_doi("10.1234/abc/pdf")
         '10.1234/abc/pdf'
+
+        A DOI read from a URL is percent-decoded: this one really ends in
+        ``<``, which doi.org links carry as ``%3C``:
+
+        >>> normalize_doi("10.1097/01.bor.0000129718.13939.81%3C", from_url=True)
+        '10.1097/01.bor.0000129718.13939.81<'
+        >>> normalize_doi("10.1002/(SICI)1097-4636(199706)35:4%3C461::AID-JBM6%3E3.0.CO;2-%23",
+        ...               from_url=True)
+        '10.1002/(SICI)1097-4636(199706)35:4<461::AID-JBM6>3.0.CO;2-#'
     """
     unescaped = _MARKDOWN_ESCAPE.sub(r"\1", doi)
     # Publisher links carry tracking parameters and anchors. A registered DOI
@@ -224,7 +234,11 @@ def normalize_doi(doi: str, from_url: bool = False) -> str:
         trimmed = _DOI_URL_FURNITURE.sub("", unescaped)
         # Never trim away the identifier itself.
         if re.fullmatch(r"10\.\d{4,}/.+", trimmed):
-            return trimmed
+            unescaped = trimmed
+        # A URL carries the DOI percent-encoded; the identifier is the decoded
+        # form. Decoded last, so an encoded '#', '?' or trailing '>' is kept as
+        # part of the DOI rather than read as URL syntax or stray punctuation.
+        unescaped = unquote(unescaped)
     return unescaped
 
 

@@ -13,6 +13,7 @@ Reference for all configuration options.
 | `ASTA_API_KEY` | Asta | For Asta retrieval |
 | `PERPLEXITY_API_KEY` | Perplexity AI | For Perplexity |
 | `CONSENSUS_API_KEY` | Consensus | For Consensus |
+| `ELICIT_API_KEY` | Elicit | For Elicit (Pro plan or above) |
 | `CBORG_API_KEY` | CBORG Proxy | For CBORG |
 
 ### Example Setup

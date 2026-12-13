@@ -14,6 +14,8 @@ Complete reference for all available models.
 | Edison | Edison Scientific Literature | falcon, edison | High | Slow | - |
 | Asta | Asta Scientific Corpus Retrieval | asta, retrieval, snippets | Low | Fast | - |
 | Consensus | Consensus Academic Search | consensus, c | Low | Fast | - |
+| Elicit | Elicit Research Report | report, elicit | Medium | Slow | - |
+| Elicit | Elicit Paper Search | search, papers | Low | Fast | - |
 
 ## Using Model Aliases
 

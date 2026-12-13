@@ -14,8 +14,18 @@ The following values are combined to create the cache key:
 |-----------|----------|-------------|
 | `provider` | Yes | Provider name (e.g., `perplexity`, `openai`) |
 | `query` | Yes | The full query text (case-sensitive) |
-| `model` | No | Model name if specified |
-| `provider_params` | No | Provider-specific parameters if specified |
+| `model` | Yes, when the provider has model cards | The model the run uses: an alias is resolved to the full name, and no model means the provider's default model |
+| `provider_params` | Yes, for a built-in provider | Every parameter the run uses, provider defaults included, as validated by the provider's parameter model |
+
+The model and parameters are the *effective* ones, not just what was typed.
+Leaving a default implicit and writing it out (`--param max_extract_papers=40`
+when 40 is the default) give one key, and so do `--model search` and
+`--model "Elicit Paper Search"`. Changing a provider's default, whether a
+parameter or the default model, gives a new key. A report made under the old
+default is then a cache miss rather than being served as if it were current.
+Upgrading to a release that changes a default re-runs those queries once.
+A provider registered from outside the package has no parameter model, so its
+key holds only the parameters the caller passed.
 
 ### Key Generation Process
 

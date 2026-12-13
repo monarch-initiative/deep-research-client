@@ -515,10 +515,16 @@ The lookup works like this:
 - The ID converter knows only articles deposited in PMC, so the DOIs it does
   not map are then searched in Europe PMC, 20 DOIs per query. Europe PMC
   covers MEDLINE.
-- A DOI neither service knows keeps its DOI-only citation. So does every DOI
-  when the services cannot be reached, or answer with something other than
-  JSON: the lookup never fails a report. Each lookup request has its own 30 s
-  timeout, separate from `--timeout`.
+- A DOI neither service knows keeps its DOI-only citation.
+- A transient failure (connection error, timeout, 429 or 5xx) is retried up
+  to 3 tries in all, waiting 1 s and then 2 s. A 4xx other than 429, or a
+  body that is not JSON, is not retried.
+- When a lookup still fails, the report is kept, with DOI-only citations for
+  the DOIs it could not settle. Those DOIs are listed in
+  `run_metadata.pmid_lookup_failed`, so "lookup failed" is never confused
+  with "has no PMID". The lookup never fails a report that has already been
+  paid for.
+- Each lookup request has its own 30 s timeout, separate from `--timeout`.
 - `NCBI_EMAIL`, when set, is sent to NCBI as the contact address it asks for.
 - The Elicit key is not sent to either service.
 - `run_metadata` counts `references_with_doi` and `references_with_pmid`.

@@ -15,9 +15,10 @@ Only ``httpx`` and the standard library are used, so a provider can import
 this without the ``validation`` extra.
 """
 
+import asyncio
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import batched
 from typing import Iterable, Optional
 from urllib.parse import quote, unquote
@@ -40,6 +41,13 @@ EUROPE_PMC_SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search
 EUROPE_PMC_BATCH_SIZE = 20
 
 _TOOL = "deep-research-client"
+
+#: Tries per lookup request, and the wait before the first retry (doubled for
+#: each one after). Only a transient failure is retried: a connection error or
+#: timeout, a 429, or a 5xx. Three tries span about 3 s, which outlasts a blip
+#: without holding a finished report hostage to an outage.
+LOOKUP_ATTEMPTS = 3
+LOOKUP_BACKOFF = 1.0
 
 #: Characters left unencoded in a DOI URL. ``/`` separates prefix and suffix and
 #: every resolver accepts it; parentheses, dots and the like are common in
@@ -112,17 +120,38 @@ class ArticleIds:
         )
 
 
+@dataclass
+class DoiLookup:
+    """What a DOI lookup found, and which DOIs it could not settle.
+
+    A DOI can end up three ways. It maps (it is in ``found``). The services
+    answered and know no PMID for it, which is a finding: it is in neither
+    collection. Or the services could not be asked, because a request still
+    failed after its retries, or the DOI cannot be put in a query. Then
+    whether it has a PMID is unknown, and it is in ``unanswered``.
+
+    Attributes:
+        found: ``ArticleIds`` keyed by lowercased DOI, for DOIs with a PMID or PMCID.
+        unanswered: Lowercased DOIs whose PMID lookup could not be completed.
+    """
+
+    found: dict[str, ArticleIds] = field(default_factory=dict)
+    unanswered: set[str] = field(default_factory=set)
+
+
 async def map_dois(
     client: httpx.AsyncClient,
     dois: Iterable[str],
     email: Optional[str] = None,
-) -> dict[str, ArticleIds]:
+) -> DoiLookup:
     """Look up PMIDs and PMCIDs for DOIs.
 
-    Lookup is best effort: a DOI neither service knows is absent from the
-    result, and so is one whose lookup failed, which is logged. Nothing here
-    raises for a network or service error, because callers use it to enrich a
-    report they already have.
+    Transient failures (connection errors, timeouts, 429, 5xx) are retried up
+    to :data:`LOOKUP_ATTEMPTS` times with backoff. A request that still fails
+    is logged, and its DOIs are listed in ``DoiLookup.unanswered`` rather than
+    raised: callers use this to enrich a report they already have, and losing
+    a finished report to a lookup outage would be the worse failure. A caller
+    that needs every DOI settled checks ``unanswered``.
 
     Args:
         client: HTTP client for the lookups; it needs no credentials.
@@ -130,36 +159,68 @@ async def map_dois(
         email: Contact address, which NCBI asks callers to send.
 
     Returns:
-        ``ArticleIds`` keyed by lowercased DOI, for each DOI with a PMID or PMCID.
+        The mapped DOIs, and the DOIs whose lookup could not be completed.
     """
     wanted = {doi.lower(): doi for doi in dois}
-    found = await _from_idconv(client, list(wanted.values()), email)
+    lookup = DoiLookup(found=await _from_idconv(client, list(wanted.values()), email))
+    found = lookup.found
     missing = [doi for key, doi in wanted.items() if key not in found or not found[key].pmid]
     if missing:
-        for key, ids in (await _from_europe_pmc(client, missing)).items():
+        hits, answered = await _from_europe_pmc(client, missing)
+        for key, ids in hits.items():
             # A phrase query can match a DOI that was not asked about; only
             # the requested ones are answered.
             if key in wanted:
                 found[key] = ArticleIds(doi=wanted[key]).merge(found.get(key)).merge(ids)
-    logger.info("Mapped %d of %d DOIs to PubMed identifiers", len(found), len(wanted))
-    return found
+        lookup.unanswered = {doi.lower() for doi in missing} - answered
+    logger.info(
+        "Mapped %d of %d DOIs to PubMed identifiers; %d could not be looked up",
+        sum(1 for ids in found.values() if ids.pmid), len(wanted), len(lookup.unanswered),
+    )
+    return lookup
+
+
+def _is_transient(status_code: int) -> bool:
+    """Whether a failed status is worth retrying.
+
+    >>> [_is_transient(code) for code in (429, 500, 503, 400, 404)]
+    [True, True, True, False, False]
+    """
+    return status_code == 429 or status_code >= 500
 
 
 async def _get_json(client: httpx.AsyncClient, url: str, params: dict) -> Optional[dict]:
-    """GET a JSON document, or None (logged) when the service cannot answer."""
-    try:
-        response = await client.get(url, params=params, timeout=30, follow_redirects=True)
-    except httpx.TransportError as e:
-        logger.warning("Could not reach %s: %s", url, e)
-        return None
-    if not response.is_success:
-        logger.warning("%s returned %d", url, response.status_code)
-        return None
-    # A maintenance page can arrive as a 200 in HTML.
-    if not response.headers.get("content-type", "").startswith("application/json"):
-        logger.warning("%s answered with %s, not JSON", url, response.headers.get("content-type"))
-        return None
-    return response.json()
+    """GET a JSON document, retrying transient failures; None when it cannot be had.
+
+    Each failure is logged. A permanent one (another 4xx, or a body that is
+    not JSON, such as a maintenance page) is not retried.
+    """
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            response = await client.get(url, params=params, timeout=30, follow_redirects=True)
+        except httpx.TransportError as e:
+            failure = f"{type(e).__name__}: {e}"
+        else:
+            if response.is_success:
+                if not response.headers.get("content-type", "").lower().startswith(
+                    "application/json"
+                ):
+                    logger.warning(
+                        "%s answered with %s, not JSON", url, response.headers.get("content-type")
+                    )
+                    return None
+                return response.json()
+            if not _is_transient(response.status_code):
+                logger.warning("%s returned %d; not retried", url, response.status_code)
+                return None
+            failure = f"HTTP {response.status_code}"
+        if attempt == LOOKUP_ATTEMPTS:
+            logger.warning("%s failed %d times (last: %s); giving up", url, attempt, failure)
+            return None
+        logger.info("%s failed (%s); retry %d of %d", url, failure, attempt, LOOKUP_ATTEMPTS - 1)
+        await asyncio.sleep(LOOKUP_BACKOFF * 2 ** (attempt - 1))
 
 
 async def _from_idconv(
@@ -204,9 +265,17 @@ def parse_idconv_records(records: list[dict]) -> dict[str, ArticleIds]:
     return found
 
 
-async def _from_europe_pmc(client: httpx.AsyncClient, dois: list[str]) -> dict[str, ArticleIds]:
-    """Search Europe PMC for DOIs, several per query."""
+async def _from_europe_pmc(
+    client: httpx.AsyncClient, dois: list[str]
+) -> tuple[dict[str, ArticleIds], set[str]]:
+    """Search Europe PMC for DOIs, several per query.
+
+    Returns:
+        The hits keyed by lowercased DOI, and the lowercased DOIs whose query
+        was answered (whether or not it found them).
+    """
     found: dict[str, ArticleIds] = {}
+    answered: set[str] = set()
     # A double quote would end the phrase and break the query for its whole
     # batch, so such a DOI is not looked up.
     for batch in batched([doi for doi in dois if '"' not in doi], EUROPE_PMC_BATCH_SIZE):
@@ -219,8 +288,9 @@ async def _from_europe_pmc(client: httpx.AsyncClient, dois: list[str]) -> dict[s
         payload = await _get_json(client, EUROPE_PMC_SEARCH_URL, params)
         if payload is None:
             continue
+        answered.update(doi.lower() for doi in batch)
         found.update(parse_europe_pmc_results(payload.get("resultList", {}).get("result") or []))
-    return found
+    return found, answered
 
 
 def europe_pmc_doi_query(dois: Iterable[str]) -> str:

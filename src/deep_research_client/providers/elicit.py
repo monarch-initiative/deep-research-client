@@ -26,7 +26,7 @@ from typing import Any, Iterable, Optional
 import httpx
 
 from . import ResearchProvider
-from ..article_ids import ArticleIds, doi_from_url, doi_url, map_dois
+from ..article_ids import ArticleIds, DoiLookup, doi_from_url, doi_url, map_dois
 from ..exceptions import (
     MAX_DETAIL_CHARS,
     ProviderError,
@@ -295,10 +295,10 @@ class ElicitProvider(ResearchProvider):
         for warning in data.get("warnings") or []:
             logger.warning("Elicit search warning: %s", warning.get("message"))
         logger.info("Elicit search returned %d papers", len(papers))
-        found = await self._lookup_pubmed_ids(
+        lookup = await self._lookup_pubmed_ids(
             paper["doi"] for paper in papers if paper.get("doi") and not paper.get("pmid")
         )
-        papers = [_paper_with_ids(paper, found) for paper in papers]
+        papers = [_paper_with_ids(paper, lookup.found) for paper in papers]
         return ResearchResult(
             markdown=format_search_report(query, papers),
             citations=[format_paper_citation(paper) for paper in papers],
@@ -309,17 +309,18 @@ class ElicitProvider(ResearchProvider):
                 "corpus": self.params.corpus,
                 "paper_count": len(papers),
                 "papers_with_pmid": sum(1 for paper in papers if paper.get("pmid")),
+                "pmid_lookup_failed": sorted(lookup.unanswered),
             },
         )
 
-    async def _lookup_pubmed_ids(self, dois: Iterable[str]) -> dict[str, ArticleIds]:
+    async def _lookup_pubmed_ids(self, dois: Iterable[str]) -> DoiLookup:
         """Map DOIs to PMIDs and PMCIDs, unless ``map_pubmed_ids`` is off.
 
         A separate client, so the Elicit key never goes to NCBI or Europe PMC.
         """
         wanted = list(dois)
         if not wanted or not self.params.map_pubmed_ids:
-            return {}
+            return DoiLookup()
         async with httpx.AsyncClient() as plain:
             return await map_dois(plain, wanted, email=os.getenv("NCBI_EMAIL"))
 
@@ -333,9 +334,10 @@ class ElicitProvider(ResearchProvider):
             await self._wait_for_report(client, session_id, deadline)
             session = await self._fetch_report(client, session_id, deadline)
             references = await self._fetch_references(client, session)
-        found = await self._lookup_pubmed_ids(ref.doi for ref in references if ref.doi)
+        lookup = await self._lookup_pubmed_ids(ref.doi for ref in references if ref.doi)
         references = [
-            ref.with_ids(found.get(ref.doi.lower()) if ref.doi else None) for ref in references
+            ref.with_ids(lookup.found.get(ref.doi.lower()) if ref.doi else None)
+            for ref in references
         ]
         citations = [ref.citation() for ref in references]
 
@@ -363,6 +365,9 @@ class ElicitProvider(ResearchProvider):
                 "reference_count": len(references),
                 "references_with_doi": sum(1 for ref in references if ref.doi),
                 "references_with_pmid": with_pmid,
+                # DOIs whose PMID lookup failed after its retries: unknown, not
+                # "has no PMID". Empty when every lookup was answered.
+                "pmid_lookup_failed": sorted(lookup.unanswered),
             },
         )
 

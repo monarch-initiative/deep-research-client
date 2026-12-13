@@ -10,8 +10,11 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
+from deep_research_client import article_ids
 from deep_research_client.article_ids import (
     EUROPE_PMC_BATCH_SIZE,
+    LOOKUP_ATTEMPTS,
+    DoiLookup,
     PMC_IDCONV_BATCH_SIZE,
     ArticleIds,
     doi_from_url,
@@ -29,7 +32,19 @@ def _query(request: httpx.Request) -> dict[str, str]:
     return {k: v[0] for k, v in parse_qs(urlsplit(str(request.url)).query).items()}
 
 
-def _run(handler, dois: list[str]) -> tuple[dict[str, ArticleIds], list[httpx.Request]]:
+@pytest.fixture(autouse=True)
+def no_backoff(monkeypatch) -> list[float]:
+    """Make retry backoff instant, recording each wait."""
+    waits: list[float] = []
+
+    async def record(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(article_ids.asyncio, "sleep", record)
+    return waits
+
+
+def _run(handler, dois: list[str]) -> tuple[DoiLookup, list[httpx.Request]]:
     """Map DOIs against a fake transport; return the result and the requests."""
     seen: list[httpx.Request] = []
 
@@ -37,7 +52,7 @@ def _run(handler, dois: list[str]) -> tuple[dict[str, ArticleIds], list[httpx.Re
         seen.append(request)
         return handler(request)
 
-    async def go() -> dict[str, ArticleIds]:
+    async def go() -> DoiLookup:
         async with httpx.AsyncClient(transport=httpx.MockTransport(logging_handler)) as client:
             return await map_dois(client, dois)
 
@@ -58,9 +73,10 @@ def test_idconv_first_then_europe_pmc_for_the_rest():
             {"pmid": "15201594", "doi": ANGLE_DOI, "source": "MED"},
         ]}})
 
-    found, seen = _run(handler, ["10.3389/fcvm.2022.875327", ANGLE_DOI])
+    lookup, seen = _run(handler, ["10.3389/fcvm.2022.875327", ANGLE_DOI])
 
-    assert found == {
+    assert lookup.unanswered == set()
+    assert lookup.found == {
         "10.3389/fcvm.2022.875327": ArticleIds("10.3389/fcvm.2022.875327", "35600478", "PMC9116195"),
         ANGLE_DOI: ArticleIds(ANGLE_DOI, "15201594", None),
     }
@@ -79,8 +95,8 @@ def test_pmcid_without_pmid_is_completed_from_europe_pmc():
             {"pmid": "7", "doi": "10.1/X"},
         ]}})
 
-    found, _ = _run(handler, ["10.1/x"])
-    assert found == {"10.1/x": ArticleIds("10.1/x", "7", "PMC1")}
+    lookup, _ = _run(handler, ["10.1/x"])
+    assert lookup.found == {"10.1/x": ArticleIds("10.1/x", "7", "PMC1")}
 
 
 @pytest.mark.parametrize(
@@ -109,15 +125,89 @@ def test_lookups_are_batched(count, host, batch_size):
     assert sum(sizes) == count
 
 
-def test_failed_services_leave_dois_unmapped():
-    """A lookup that cannot be answered maps nothing and raises nothing."""
+def test_failed_services_record_the_doi_as_unanswered(no_backoff):
+    """After its retries, a failed lookup lists the DOI as unanswered, and raises nothing."""
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "pmc.ncbi.nlm.nih.gov":
             raise httpx.ConnectError("down")
         return httpx.Response(500, text="error")
 
-    found, _ = _run(handler, ["10.1/x"])
-    assert found == {}
+    lookup, seen = _run(handler, ["10.1/X"])
+    assert lookup == DoiLookup(found={}, unanswered={"10.1/x"})
+    assert [r.url.host for r in seen] == (
+        ["pmc.ncbi.nlm.nih.gov"] * LOOKUP_ATTEMPTS + ["www.ebi.ac.uk"] * LOOKUP_ATTEMPTS
+    )
+    assert no_backoff == [1.0, 2.0, 1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    "transient",
+    [
+        httpx.Response(429, text="slow down"),
+        httpx.Response(502, text="bad gateway"),
+        httpx.Response(503, text="busy"),
+        httpx.ConnectError("reset"),
+        httpx.ReadTimeout("slow"),
+    ],
+    ids=["429", "502", "503", "connect-error", "timeout"],
+)
+def test_a_transient_failure_is_retried(transient):
+    """One 429, 5xx, dropped connection or timeout is ridden out."""
+    failures = iter([transient])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        failure = next(failures, None)
+        if isinstance(failure, Exception):
+            raise failure
+        if failure is not None:
+            return failure
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": [
+                {"doi": "10.1/x", "pmid": 7, "requested-id": "10.1/x"},
+            ]})
+        raise AssertionError("Europe PMC is not needed once the converter answers")
+
+    lookup, seen = _run(handler, ["10.1/x"])
+    assert lookup == DoiLookup(found={"10.1/x": ArticleIds("10.1/x", "7", None)})
+    assert len(seen) == 2
+
+
+def test_europe_pmc_retry_settles_a_doi_the_converter_lacked():
+    """A Europe PMC batch that fails once and then answers leaves nothing unanswered."""
+    epmc = iter([httpx.Response(503, text="busy")])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": []})
+        return next(epmc, None) or httpx.Response(200, json={"resultList": {"result": [
+            {"pmid": "15201594", "doi": ANGLE_DOI},
+        ]}})
+
+    lookup, _ = _run(handler, [ANGLE_DOI])
+    assert lookup == DoiLookup(found={ANGLE_DOI: ArticleIds(ANGLE_DOI, "15201594", None)})
+
+
+@pytest.mark.parametrize("status", [400, 404])
+def test_a_permanent_failure_is_not_retried(status):
+    """A 4xx other than 429 will not change on retry, so it is asked once."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, text="no")
+
+    lookup, seen = _run(handler, ["10.1/x"])
+    assert [r.url.host for r in seen] == ["pmc.ncbi.nlm.nih.gov", "www.ebi.ac.uk"]
+    assert lookup.unanswered == {"10.1/x"}
+
+
+def test_a_doi_that_cannot_be_queried_is_unanswered():
+    """A DOI with a quote cannot go to Europe PMC; unless the converter maps it, it is unknown."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            return httpx.Response(200, json={"records": []})
+        return httpx.Response(200, json={"resultList": {"result": []}})
+
+    lookup, _ = _run(handler, ['10.1/a"b', "10.1/plain"])
+    # 10.1/plain was answered (no PMID is a finding); the quoted DOI was never asked.
+    assert lookup == DoiLookup(found={}, unanswered={'10.1/a"b'})
 
 
 def test_html_maintenance_page_is_not_an_answer():
@@ -126,8 +216,8 @@ def test_html_maintenance_page_is_not_an_answer():
         return httpx.Response(200, text="<html>Down for maintenance</html>",
                               headers={"content-type": "text/html"})
 
-    found, _ = _run(handler, ["10.1/x"])
-    assert found == {}
+    lookup, _ = _run(handler, ["10.1/x"])
+    assert lookup.found == {}
 
 
 def test_europe_pmc_hit_for_an_unrequested_doi_is_ignored():
@@ -140,8 +230,8 @@ def test_europe_pmc_hit_for_an_unrequested_doi_is_ignored():
             {"pmid": "2", "doi": "10.1/X"},
         ]}})
 
-    found, _ = _run(handler, ["10.1/x"])
-    assert found == {"10.1/x": ArticleIds("10.1/x", "2", None)}
+    lookup, _ = _run(handler, ["10.1/x"])
+    assert lookup.found == {"10.1/x": ArticleIds("10.1/x", "2", None)}
 
 
 def test_dois_that_break_a_batch_are_kept_out_of_it():

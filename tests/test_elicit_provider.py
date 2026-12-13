@@ -317,6 +317,7 @@ def test_report_creates_polls_and_fetches(fake_http):
         "https://doi.org/10.1097/01.bor.0000129718.13939.81%3C",
     ]
     assert result.run_metadata["references_with_pmid"] == 2
+    assert result.run_metadata["pmid_lookup_failed"] == []
     assert result.run_metadata["reference_count"] == 3
     assert result.provider_job_id == SESSION_ID
     assert result.provider_job_url == f"https://elicit.com/review/{SESSION_ID}"
@@ -420,6 +421,10 @@ def test_unreachable_lookup_services_keep_doi_citations(fake_http):
     result = asyncio.run(_provider().research("q"))
     assert len(result.citations) == 3
     assert all("https://doi.org/" in c and not c.startswith("PMID:") for c in result.citations)
+    # Recorded as unknown, not as "no PMID".
+    assert result.run_metadata["pmid_lookup_failed"] == sorted(
+        ["10.1086/507488", "10.1038/ng1509", ANGLE_DOI]
+    )
 
 
 def test_search_maps_missing_pmids(fake_http):

@@ -348,8 +348,9 @@ class ElicitParams(BaseProviderParams):
     )
     session_id: Optional[str] = Field(
         default=None,
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
         description=(
-            "Report mode: collect an existing report session instead of starting one, "
+            "Report mode: collect an existing report session (a UUID) instead of starting one, "
             "e.g. after a run timed out or was paused for quota"
         ),
     )

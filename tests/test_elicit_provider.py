@@ -23,6 +23,7 @@ from deep_research_client.exceptions import (
     ProviderQuotaError,
     ProviderRateLimitError,
     ProviderTimeoutError,
+    ProviderTransientError,
 )
 from deep_research_client.model_cards import ELICIT_REPORT_MODEL, ELICIT_SEARCH_MODEL
 from deep_research_client.models import ProviderConfig
@@ -331,6 +332,75 @@ def test_report_past_deadline_raises_timeout_naming_session(fake_http):
     fake_http(_report_handler([_session("processing")] * 5))
     with pytest.raises(ProviderTimeoutError, match=f"session_id={SESSION_ID}"):
         asyncio.run(_provider(timeout=1).research("q"))
+
+
+def test_polling_rides_out_brief_network_errors(fake_http):
+    """A dropped connection or a 5xx mid-run does not abandon the report."""
+    hiccups = iter([httpx.ConnectError("reset"), httpx.Response(503, text="busy")])
+    report = _report_handler([_session("processing"), _session("completed")])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.host == "elicit.com":
+            hiccup = next(hiccups, None)
+            if isinstance(hiccup, Exception):
+                raise hiccup
+            if hiccup is not None:
+                return hiccup
+        return report(request)
+
+    fake_http(handler)
+    result = asyncio.run(_provider().research("q"))
+    assert result.provider_job_id == SESSION_ID
+
+
+def test_persistent_polling_failure_names_the_session(fake_http):
+    """When Elicit stays down, the error says how to collect the report later."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json=_session("processing"))
+        return httpx.Response(502, text="Bad gateway")
+
+    fake_http(handler)
+    with pytest.raises(ProviderTransientError, match=f"session_id={SESSION_ID}"):
+        asyncio.run(_provider().research("q"))
+
+
+def test_failed_reference_download_keeps_the_report(fake_http):
+    """An expired export link costs the reference list, not the report."""
+    report = _report_handler([_session("completed")])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "exports.example":
+            return httpx.Response(403, text="<Error>Request has expired</Error>")
+        return report(request)
+
+    fake_http(handler)
+    result = asyncio.run(_provider().research("q"))
+    assert result.citations == []
+    assert "# PCSK9 loss of function" in result.markdown
+
+
+def test_create_timeout_warns_a_session_may_exist(fake_http):
+    """A timed-out create is typed, and says to check before re-running."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    fake_http(handler)
+    with pytest.raises(ProviderTimeoutError, match="session may exist"):
+        asyncio.run(_provider().research("q"))
+
+
+def test_402_without_json_is_still_a_quota_error(fake_http):
+    """A 402 from a proxy, as HTML, is still typed as quota."""
+    fake_http(lambda request: httpx.Response(402, text="<html>Payment required</html>"))
+    with pytest.raises(ProviderQuotaError):
+        asyncio.run(_provider("search").research("q"))
+
+
+def test_session_id_must_be_a_uuid():
+    """A mistyped session id fails before any request is sent."""
+    with pytest.raises(ValueError, match="session_id"):
+        ElicitParams(session_id="not-a-session")
 
 
 # -- health -------------------------------------------------------------------

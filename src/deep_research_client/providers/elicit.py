@@ -29,6 +29,7 @@ from ..exceptions import (
     ProviderNotConfiguredError,
     ProviderQuotaError,
     ProviderTimeoutError,
+    ProviderTransientError,
     classify_status,
     truncate_detail,
 )
@@ -62,6 +63,11 @@ _SETTLED_STATUSES = {"completed", "failed", "pausedForInsufficientQuota"}
 _EXPORT_RETRIES = 3
 _EXPORT_RETRY_WAIT = 60
 
+#: Consecutive failed reads of a session (network error or 5xx) tolerated
+#: while it runs. Reads are idempotent, and giving up early would abandon a
+#: report that is already spending plan quota.
+_READ_RETRIES = 3
+
 #: Elicit's anchors from report text to the extraction cells behind it, e.g.
 #: ``{7a13...3306_12}``: meaningless outside Elicit's own viewer.
 _CELL_ANCHOR = re.compile(r"\{[0-9a-f]{16,}_\d+\}")
@@ -79,7 +85,8 @@ class ElicitProvider(ResearchProvider):
     timeout_meaning = (
         "how long a report may take, polling included, before the run stops "
         f"waiting for it (default {ELICIT_DEFAULT_TIMEOUT} s); for the search "
-        "model, the timeout on the one search request"
+        "model, the timeout on the one search request. Each request may run up "
+        f"to {int(_REQUEST_TIMEOUT)} s past the report deadline"
     )
 
     def __init__(self, config: ProviderConfig, params: Optional[ElicitParams] = None):
@@ -118,6 +125,18 @@ class ElicitProvider(ResearchProvider):
         )
 
     @staticmethod
+    def _error_body(response: httpx.Response) -> Optional[dict[str, Any]]:
+        """The JSON object of an error response, or None when it has none.
+
+        >>> ElicitProvider._error_body(httpx.Response(402, text="<html>Payment</html>")) is None
+        True
+        """
+        if not response.headers.get("content-type", "").startswith("application/json"):
+            return None
+        body = response.json()
+        return body if isinstance(body, dict) else None
+
+    @staticmethod
     def _error_detail(response: httpx.Response) -> str:
         """Read Elicit's error envelope, or the raw text when it is not one.
 
@@ -133,9 +152,8 @@ class ElicitProvider(ResearchProvider):
         >>> ElicitProvider._error_detail(httpx.Response(502, text="Bad gateway"))
         'Bad gateway'
         """
-        is_json = response.headers.get("content-type", "").startswith("application/json")
-        body = response.json() if is_json else None
-        if isinstance(body, dict):
+        body = ElicitProvider._error_body(response)
+        if body is not None:
             error = body.get("error")
             if isinstance(error, dict):
                 return f"{error.get('code')}: {error.get('message')}"
@@ -158,9 +176,10 @@ class ElicitProvider(ResearchProvider):
             return
         detail = self._error_detail(response)
         if response.status_code == 402:
-            details = response.json().get("error", {}).get("details") or {}
+            error = (self._error_body(response) or {}).get("error")
+            details = error.get("details") if isinstance(error, dict) else None
             raise ProviderQuotaError(
-                self.name, detail, 402, resets_at=details.get("resetsAt")
+                self.name, detail, 402, resets_at=(details or {}).get("resetsAt")
             )
         classified = classify_status(self.name, response.status_code, detail)
         if classified is not None:
@@ -243,7 +262,7 @@ class ElicitProvider(ResearchProvider):
         deadline = time.monotonic() + (self.config.timeout or ELICIT_DEFAULT_TIMEOUT)
         async with self._client() as client:
             session_id = self.params.session_id or await self._create_report(client, query)
-            session = await self._wait_for_report(client, session_id, deadline)
+            await self._wait_for_report(client, session_id, deadline)
             session = await self._fetch_report(client, session_id, deadline)
             references = await self._fetch_references(client, session)
 
@@ -275,23 +294,67 @@ class ElicitProvider(ResearchProvider):
 
         Creation is not idempotent, so a failure here is not retried: a
         timed-out create may still have started a session.
+
+        Raises:
+            ProviderTimeoutError: If Elicit does not answer in time; the
+                session may exist anyway, so the message says to check.
         """
-        response = await client.post(
-            "/sessions/reports",
-            json={
-                "researchQuestion": query,
-                "maxSearchPapers": self.params.max_search_papers,
-                "maxExtractPapers": self.params.max_extract_papers,
-            },
-        )
+        try:
+            response = await client.post(
+                "/sessions/reports",
+                json={
+                    "researchQuestion": query,
+                    "maxSearchPapers": self.params.max_search_papers,
+                    "maxExtractPapers": self.params.max_extract_papers,
+                },
+            )
+        except httpx.TimeoutException as e:
+            raise ProviderTimeoutError(
+                self.name,
+                "no answer to the report create; a session may exist anyway, so "
+                "check your Elicit sessions before re-running",
+            ) from e
         self._raise_for_status(response)
         session_id = response.json()["sessionId"]
         logger.info("Elicit report session created: %s", session_id)
         return session_id
 
+    async def _read_session(
+        self, client: httpx.AsyncClient, session_id: str, include_body: bool = False
+    ) -> dict[str, Any]:
+        """Read a report session, riding out brief network errors and 5xx.
+
+        Raises:
+            ProviderTransientError: After :data:`_READ_RETRIES` consecutive
+                failures; the message names the session so
+                ``--param session_id=`` can collect it once Elicit answers.
+        """
+        params = {"include": "reportBody"} if include_body else None
+        for attempt in range(_READ_RETRIES + 1):
+            try:
+                response = await client.get(f"/sessions/reports/{session_id}", params=params)
+            except httpx.TransportError as e:
+                failure = f"{type(e).__name__}: {e}"
+            else:
+                if response.status_code < 500:
+                    self._raise_for_status(response)
+                    return response.json()
+                failure = f"{response.status_code} {self._error_detail(response)}"
+            logger.warning(
+                "Reading Elicit session %s failed (%s); attempt %d of %d",
+                session_id, failure, attempt + 1, _READ_RETRIES + 1,
+            )
+            if attempt < _READ_RETRIES:
+                await asyncio.sleep(self.params.poll_interval)
+        raise ProviderTransientError(
+            self.name,
+            f"collect the report later with --param session_id={session_id}; "
+            f"Elicit stopped answering ({failure})",
+        )
+
     async def _wait_for_report(
         self, client: httpx.AsyncClient, session_id: str, deadline: float
-    ) -> dict[str, Any]:
+    ) -> None:
         """Poll a report session until it completes.
 
         Raises:
@@ -301,12 +364,10 @@ class ElicitProvider(ResearchProvider):
             ProviderError: If the session failed.
         """
         while True:
-            response = await client.get(f"/sessions/reports/{session_id}")
-            self._raise_for_status(response)
-            session = response.json()
+            session = await self._read_session(client, session_id)
             status = session["status"]
             if status == "completed":
-                return session
+                return
             if status == "pausedForInsufficientQuota":
                 raise ProviderQuotaError(
                     self.name,
@@ -341,11 +402,7 @@ class ElicitProvider(ResearchProvider):
         """
         retries = 0
         while True:
-            response = await client.get(
-                f"/sessions/reports/{session_id}", params={"include": "reportBody"}
-            )
-            self._raise_for_status(response)
-            session = response.json()
+            session = await self._read_session(client, session_id, include_body=True)
             if session.get("txtUrl") or session.get("exportsStatus") == "unavailable":
                 return session
             if retries == _EXPORT_RETRIES or time.monotonic() + _EXPORT_RETRY_WAIT > deadline:
@@ -361,14 +418,26 @@ class ElicitProvider(ResearchProvider):
     async def _fetch_references(
         self, client: httpx.AsyncClient, session: dict[str, Any]
     ) -> list[str]:
-        """Download the report's APA reference list, one reference per entry."""
+        """Download the report's APA reference list, one reference per entry.
+
+        The report is already in hand by now, so a failed download returns no
+        references, with a warning, rather than discarding the report.
+        """
         txt_url = session.get("txtUrl")
         if not txt_url:
             return []
         # A pre-signed export URL: sending the API key along is unnecessary.
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=True) as plain:
-            response = await plain.get(txt_url)
-        response.raise_for_status()
+            try:
+                response = await plain.get(txt_url)
+            except httpx.TransportError as e:
+                logger.warning("Elicit reference export unreachable (%s); no references", e)
+                return []
+        if not response.is_success:
+            logger.warning(
+                "Elicit reference export returned %d; no references", response.status_code
+            )
+            return []
         return parse_reference_list(response.text)
 
     # -- health ---------------------------------------------------------------
@@ -519,9 +588,13 @@ def parse_reference_list(text: str) -> list[str]:
 
     >>> parse_reference_list("Smith, A. (2020). One. J.\\n\\n[2] Jones, B. (2021). Two. K.\\n")
     ['Smith, A. (2020). One. J.', 'Jones, B. (2021). Two. K.']
+    >>> parse_reference_list("Smith, A. (2020).\\r\\nOne. J.\\r\\n\\r\\nJones, B. (2021). Two. K.")
+    ['Smith, A. (2020). One. J.', 'Jones, B. (2021). Two. K.']
     >>> parse_reference_list("")
     []
     """
-    blocks = re.split(r"\n\s*\n", text.strip()) if "\n\n" in text.strip() else text.strip().splitlines()
+    text = text.replace("\r\n", "\n").strip()
+    blank_line = re.compile(r"\n\s*\n")
+    blocks = blank_line.split(text) if blank_line.search(text) else text.splitlines()
     entries = [" ".join(block.split()) for block in blocks]
     return [_REFERENCE_NUMBER.sub("", entry) for entry in entries if entry]

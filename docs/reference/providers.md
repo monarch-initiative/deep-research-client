@@ -499,6 +499,9 @@ one citation.
 | Session `failed` | `ProviderError` with Elicit's `error.code` and message |
 | 429 | `ProviderRateLimitError` (Elicit allows 100 requests a minute per IP, and blocks for 5 minutes after) |
 | Report still running at the deadline | `ProviderTimeoutError` naming `--param session_id=<id>` |
+| Network errors or 5xx while reading a running session | Retried up to 3 times in a row, then `ProviderTransientError` naming `--param session_id=<id>` |
+| No answer to the create request | `ProviderTimeoutError`; a session may exist anyway, so check Elicit before re-running |
+| Reference export unreachable or expired | The report is returned without references, with a warning |
 
 Creating a report is not idempotent, so a failed create is not retried.
 `deep-research-client providers --check` reads `GET /usage` and reports the

@@ -83,6 +83,7 @@ TIMEOUT_TABLE: dict[str, bool] = {
     "asta": True,
     "perplexity": True,
     "consensus": True,
+    "elicit": True,
     "cyberian": True,
     "openscientist": True,
     "claude_code": True,

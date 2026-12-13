@@ -1063,6 +1063,7 @@ deep-research-client claims verify report.claims.json --check-citations
 | `ASTA_API_KEY` | Asta | Asta retrieval API key |
 | `PERPLEXITY_API_KEY` | Perplexity | Perplexity AI API key |
 | `CONSENSUS_API_KEY` | Consensus | Consensus API key |
+| `ELICIT_API_KEY` | Elicit | Elicit API key (Pro plan or above) |
 | `CBORG_API_KEY` | CBORG | CBORG proxy API key |
 
 ## Output Streams

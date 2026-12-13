@@ -1,0 +1,527 @@
+"""Elicit provider: research reports and paper search through Elicit's API v2.
+
+Two models, two endpoints (https://docs.elicit.com/):
+
+- ``Elicit Research Report`` (default, alias ``report``) creates a report
+  session with ``POST /sessions/reports``, polls
+  ``GET /sessions/reports/{id}`` until it settles, then fetches the body with
+  ``?include=reportBody`` and the APA reference list from the session's
+  ``txtUrl`` export.
+- ``Elicit Paper Search`` (alias ``search``) makes one ``POST /search/papers``
+  call and lists the papers it returns, without synthesis.
+
+API access needs an Elicit Pro plan or above. Elicit allows 100 requests per
+minute per IP and asks for report polling every 30-60 seconds.
+"""
+
+import asyncio
+import logging
+import re
+import time
+from typing import Any, Optional
+
+import httpx
+
+from . import ResearchProvider
+from ..exceptions import (
+    MAX_DETAIL_CHARS,
+    ProviderError,
+    ProviderNotConfiguredError,
+    ProviderQuotaError,
+    ProviderTimeoutError,
+    classify_status,
+    truncate_detail,
+)
+from ..model_cards import (
+    ELICIT_REPORT_MODEL,
+    ELICIT_SEARCH_MODEL,
+    ProviderModelCards,
+    create_elicit_model_cards,
+)
+from ..models import ProviderConfig, ProviderHealth, ResearchResult
+from ..provider_params import ElicitParams
+
+logger = logging.getLogger(__name__)
+
+ELICIT_API_URL = "https://elicit.com/api/v2"
+
+#: How long a report run may take before it is abandoned, when
+#: ``ProviderConfig.timeout`` is unset. Elicit says reports usually take 5-15
+#: minutes.
+ELICIT_DEFAULT_TIMEOUT = 1800
+
+#: Timeout on each HTTP request. Report polling is bounded by the run deadline
+#: above, not by this.
+_REQUEST_TIMEOUT = 60.0
+
+#: Report statuses that end polling.
+_SETTLED_STATUSES = {"completed", "failed", "pausedForInsufficientQuota"}
+
+#: Times to re-read a completed report whose reference export is still being
+#: generated, and the wait between reads. Elicit asks for at least 60 s.
+_EXPORT_RETRIES = 3
+_EXPORT_RETRY_WAIT = 60
+
+#: Elicit's anchors from report text to the extraction cells behind it, e.g.
+#: ``{7a13...3306_12}``: meaningless outside Elicit's own viewer.
+_CELL_ANCHOR = re.compile(r"\{[0-9a-f]{16,}_\d+\}")
+
+#: A leading "[n] " or "n. " on a reference line, which the citation list
+#: numbers itself.
+_REFERENCE_NUMBER = re.compile(r"^\s*(?:\[\d+\]|\d+\.)\s+")
+
+
+class ElicitProvider(ResearchProvider):
+    """Provider for Elicit research reports and paper search."""
+
+    credential_env_var = "ELICIT_API_KEY"
+    credential_label = "Elicit"
+    timeout_meaning = (
+        "how long a report may take, polling included, before the run stops "
+        f"waiting for it (default {ELICIT_DEFAULT_TIMEOUT} s); for the search "
+        "model, the timeout on the one search request"
+    )
+
+    def __init__(self, config: ProviderConfig, params: Optional[ElicitParams] = None):
+        """Initialize the Elicit provider.
+
+        Args:
+            config: Provider configuration; ``api_key`` holds the Elicit key.
+            params: Elicit parameters; the model picks report or search.
+
+        Raises:
+            ValueError: If the model is neither the report nor the search card.
+        """
+        self.params = params or ElicitParams()
+        super().__init__(config, self.params.model)
+        if self.model not in (ELICIT_REPORT_MODEL, ELICIT_SEARCH_MODEL):
+            raise ValueError(
+                f"Unknown Elicit model {self.model!r}: use 'report' "
+                f"({ELICIT_REPORT_MODEL}) or 'search' ({ELICIT_SEARCH_MODEL})"
+            )
+
+    def get_default_model(self) -> str:
+        """Get the default model, the research report."""
+        return ELICIT_REPORT_MODEL
+
+    @classmethod
+    def model_cards(cls) -> ProviderModelCards:
+        """Get model cards for the Elicit provider."""
+        return create_elicit_model_cards()
+
+    def _client(self, timeout: float = _REQUEST_TIMEOUT) -> httpx.AsyncClient:
+        """Build an HTTP client authenticated with the configured key."""
+        return httpx.AsyncClient(
+            base_url=ELICIT_API_URL,
+            headers={"Authorization": f"Bearer {self.config.api_key}"},
+            timeout=timeout,
+        )
+
+    @staticmethod
+    def _error_detail(response: httpx.Response) -> str:
+        """Read Elicit's error envelope, or the raw text when it is not one.
+
+        Elicit wraps errors as ``{"error": {"code", "message"}}``, except a 429,
+        which is ``{"error": "Rate limit exceeded", "message": ...}``.
+
+        >>> ElicitProvider._error_detail(httpx.Response(
+        ...     400, json={"error": {"code": "invalid_request", "message": "body.query: Required"}}))
+        'invalid_request: body.query: Required'
+        >>> ElicitProvider._error_detail(httpx.Response(
+        ...     429, json={"error": "Rate limit exceeded", "message": "Try again in 5 minutes"}))
+        'Rate limit exceeded: Try again in 5 minutes'
+        >>> ElicitProvider._error_detail(httpx.Response(502, text="Bad gateway"))
+        'Bad gateway'
+        """
+        is_json = response.headers.get("content-type", "").startswith("application/json")
+        body = response.json() if is_json else None
+        if isinstance(body, dict):
+            error = body.get("error")
+            if isinstance(error, dict):
+                return f"{error.get('code')}: {error.get('message')}"
+            if isinstance(error, str):
+                return f"{error}: {body.get('message')}" if body.get("message") else error
+        return truncate_detail(response.text, MAX_DETAIL_CHARS)
+
+    def _raise_for_status(self, response: httpx.Response) -> None:
+        """Raise a typed error for a failed call.
+
+        A 402 whose ``details.reason`` says the plan's credits or spend limit
+        are used up becomes :class:`ProviderQuotaError`, carrying Elicit's
+        ``resetsAt``; other statuses go through the shared classifier.
+
+        Raises:
+            ProviderError: A classified subtype for 401/402/403/429/5xx.
+            ValueError: For any other failure status.
+        """
+        if response.is_success:
+            return
+        detail = self._error_detail(response)
+        if response.status_code == 402:
+            details = response.json().get("error", {}).get("details") or {}
+            raise ProviderQuotaError(
+                self.name, detail, 402, resets_at=details.get("resetsAt")
+            )
+        classified = classify_status(self.name, response.status_code, detail)
+        if classified is not None:
+            raise classified
+        raise ValueError(f"Elicit API error: {response.status_code} - {detail}")
+
+    async def research(self, query: str) -> ResearchResult:
+        """Run an Elicit report or paper search for the query.
+
+        Args:
+            query: The research question.
+
+        Returns:
+            ResearchResult with the markdown report and its references.
+        """
+        if not self.is_available():
+            raise ProviderNotConfiguredError(self.name, self.unavailable_reason())
+        if not query.strip():
+            raise ValueError("Research query must not be empty.")
+        if self.model == ELICIT_SEARCH_MODEL:
+            return await self._search(query)
+        return await self._report(query)
+
+    # -- paper search ---------------------------------------------------------
+
+    def _search_payload(self, query: str) -> dict[str, Any]:
+        """Build the ``POST /search/papers`` body from the params.
+
+        >>> p = ElicitProvider(ProviderConfig(name="elicit", api_key="k"),
+        ...                    ElicitParams(model="search", max_results=5, min_year=2020))
+        >>> p._search_payload("statins")
+        {'query': 'statins', 'corpus': 'elicit', 'searchMode': 'semantic', 'maxResults': 5, 'filters': {'minYear': 2020}}
+        """
+        payload: dict[str, Any] = {
+            "query": query,
+            "corpus": self.params.corpus,
+            "searchMode": self.params.search_mode,
+            "maxResults": self.params.max_results,
+        }
+        filters: dict[str, Any] = {}
+        if self.params.min_year is not None:
+            filters["minYear"] = self.params.min_year
+        if self.params.max_year is not None:
+            filters["maxYear"] = self.params.max_year
+        if self.params.type_tags:
+            filters["typeTags"] = list(self.params.type_tags)
+        if filters:
+            payload["filters"] = filters
+        return payload
+
+    async def _search(self, query: str) -> ResearchResult:
+        """Search papers and format them as a markdown list."""
+        timeout = self.config.timeout or _REQUEST_TIMEOUT
+        async with self._client(timeout) as client:
+            try:
+                response = await client.post("/search/papers", json=self._search_payload(query))
+            except httpx.TimeoutException as e:
+                raise ProviderTimeoutError(
+                    self.name, f"no search response within {timeout}s ({type(e).__name__})"
+                ) from e
+        self._raise_for_status(response)
+        data = response.json()
+        papers = data["papers"]
+        for warning in data.get("warnings") or []:
+            logger.warning("Elicit search warning: %s", warning.get("message"))
+        logger.info("Elicit search returned %d papers", len(papers))
+        return ResearchResult(
+            markdown=format_search_report(query, papers),
+            citations=[format_paper_citation(paper) for paper in papers],
+            provider=self.name,
+            query=query,
+            model=self.model,
+            run_metadata={"corpus": self.params.corpus, "paper_count": len(papers)},
+        )
+
+    # -- research report ------------------------------------------------------
+
+    async def _report(self, query: str) -> ResearchResult:
+        """Create (or collect) a report session, wait for it, and fetch it."""
+        deadline = time.monotonic() + (self.config.timeout or ELICIT_DEFAULT_TIMEOUT)
+        async with self._client() as client:
+            session_id = self.params.session_id or await self._create_report(client, query)
+            session = await self._wait_for_report(client, session_id, deadline)
+            session = await self._fetch_report(client, session_id, deadline)
+            references = await self._fetch_references(client, session)
+
+        result = session["result"]
+        markdown = format_report(result, references)
+        logger.info(
+            "Elicit report %s complete: %d chars, %d references",
+            session_id, len(markdown), len(references),
+        )
+        return ResearchResult(
+            markdown=markdown,
+            citations=references,
+            provider=self.name,
+            query=query,
+            model=self.model,
+            provider_instance_url=ELICIT_API_URL,
+            provider_job_id=session_id,
+            provider_job_url=session.get("url"),
+            run_metadata={
+                "session_id": session_id,
+                "title": result.get("title"),
+                "max_search_papers": self.params.max_search_papers,
+                "max_extract_papers": self.params.max_extract_papers,
+            },
+        )
+
+    async def _create_report(self, client: httpx.AsyncClient, query: str) -> str:
+        """Create a report session and return its ID.
+
+        Creation is not idempotent, so a failure here is not retried: a
+        timed-out create may still have started a session.
+        """
+        response = await client.post(
+            "/sessions/reports",
+            json={
+                "researchQuestion": query,
+                "maxSearchPapers": self.params.max_search_papers,
+                "maxExtractPapers": self.params.max_extract_papers,
+            },
+        )
+        self._raise_for_status(response)
+        session_id = response.json()["sessionId"]
+        logger.info("Elicit report session created: %s", session_id)
+        return session_id
+
+    async def _wait_for_report(
+        self, client: httpx.AsyncClient, session_id: str, deadline: float
+    ) -> dict[str, Any]:
+        """Poll a report session until it completes.
+
+        Raises:
+            ProviderTimeoutError: If the deadline passes first; the message
+                names the session so ``--param session_id=`` can collect it.
+            ProviderQuotaError: If Elicit paused the session for quota.
+            ProviderError: If the session failed.
+        """
+        while True:
+            response = await client.get(f"/sessions/reports/{session_id}")
+            self._raise_for_status(response)
+            session = response.json()
+            status = session["status"]
+            if status == "completed":
+                return session
+            if status == "pausedForInsufficientQuota":
+                raise ProviderQuotaError(
+                    self.name,
+                    "report paused for quota; resume it in Elicit, then collect it "
+                    f"with --param session_id={session_id}",
+                )
+            if status == "failed":
+                error = session.get("error") or {}
+                raise ProviderError(
+                    self.name,
+                    f"report session {session_id} failed: "
+                    f"{error.get('code')}: {error.get('message')}",
+                )
+            logger.info(
+                "Elicit report %s: %s (%s)", session_id, status, session.get("executionStage")
+            )
+            if time.monotonic() + self.params.poll_interval > deadline:
+                raise ProviderTimeoutError(
+                    self.name,
+                    f"report still {status}; collect it with --param session_id={session_id}",
+                )
+            await asyncio.sleep(self.params.poll_interval)
+
+    async def _fetch_report(
+        self, client: httpx.AsyncClient, session_id: str, deadline: float
+    ) -> dict[str, Any]:
+        """Fetch a completed report with its body, waiting for its exports.
+
+        The APA reference export (``txtUrl``) can lag the report; Elicit asks
+        callers to wait at least 60 s and retry. After a bounded number of
+        retries, or at the deadline, the report is returned without it.
+        """
+        retries = 0
+        while True:
+            response = await client.get(
+                f"/sessions/reports/{session_id}", params={"include": "reportBody"}
+            )
+            self._raise_for_status(response)
+            session = response.json()
+            if session.get("txtUrl") or session.get("exportsStatus") == "unavailable":
+                return session
+            if retries == _EXPORT_RETRIES or time.monotonic() + _EXPORT_RETRY_WAIT > deadline:
+                logger.warning(
+                    "Elicit report %s has no reference export yet (exportsStatus=%s); "
+                    "returning the report without a reference list",
+                    session_id, session.get("exportsStatus"),
+                )
+                return session
+            retries += 1
+            await asyncio.sleep(_EXPORT_RETRY_WAIT)
+
+    async def _fetch_references(
+        self, client: httpx.AsyncClient, session: dict[str, Any]
+    ) -> list[str]:
+        """Download the report's APA reference list, one reference per entry."""
+        txt_url = session.get("txtUrl")
+        if not txt_url:
+            return []
+        # A pre-signed export URL: sending the API key along is unnecessary.
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=True) as plain:
+            response = await plain.get(txt_url)
+        response.raise_for_status()
+        return parse_reference_list(response.text)
+
+    # -- health ---------------------------------------------------------------
+
+    async def check_health(self) -> ProviderHealth:
+        """Verify the key and read the plan's remaining usage with ``GET /usage``.
+
+        Returns:
+            Health record for this provider
+        """
+        if not self.is_available():
+            return await super().check_health()
+        async with self._client() as client:
+            response = await client.get("/usage")
+        if not response.is_success:
+            detail = self._error_detail(response)
+            classified = classify_status(self.name, response.status_code, detail)
+            return ProviderHealth(
+                provider=self.name,
+                configured=True,
+                reachable=False,
+                detail=classified.diagnosis if classified else f"{response.status_code} {detail}",
+            )
+        usage = response.json()
+        has_room = bool(usage.get("hasUsageRemaining"))
+        return ProviderHealth(
+            provider=self.name,
+            configured=True,
+            reachable=has_room,
+            capacity_verified=has_room,
+            detail=(
+                f"key accepted; {usage.get('percentUsed')}% of plan usage spent, "
+                f"period ends {usage.get('periodEnd')}"
+            ),
+        )
+
+
+def format_paper_citation(paper: dict[str, Any]) -> str:
+    """Format one Elicit search paper as a reference line.
+
+    >>> format_paper_citation({"title": "SGLT2 inhibitors in HF", "authors": ["A Smith", "B Jones"],
+    ...     "year": 2025, "venue": "Cureus", "doi": "10.7759/cureus.98140", "pmid": "41477427",
+    ...     "urls": []})
+    'A Smith, B Jones (2025). SGLT2 inhibitors in HF. Cureus. DOI: 10.7759/cureus.98140. PMID: 41477427'
+    >>> format_paper_citation({"title": "T", "authors": [], "year": None, "venue": None,
+    ...     "doi": None, "pmid": None, "urls": ["https://example.org/t.pdf"]})
+    'T. https://example.org/t.pdf'
+    """
+    authors = paper.get("authors") or []
+    head = ", ".join(authors[:5]) + (" et al." if len(authors) > 5 else "")
+    if paper.get("year"):
+        head = f"{head} ({paper['year']})".strip()
+    parts = [f"{head}." if head else "", f"{paper['title']}."]
+    if paper.get("venue"):
+        parts.append(f"{paper['venue']}.")
+    ids = []
+    if paper.get("doi"):
+        ids.append(f"DOI: {paper['doi']}")
+    if paper.get("pmid"):
+        ids.append(f"PMID: {paper['pmid']}")
+    if not ids and paper.get("urls"):
+        ids.append(paper["urls"][0])
+    parts.append(". ".join(ids))
+    return " ".join(part for part in parts if part)
+
+
+def format_search_report(query: str, papers: list[dict[str, Any]]) -> str:
+    """Format Elicit search results as a markdown report.
+
+    >>> print(format_search_report("q", []))
+    # Elicit paper search: q
+    <BLANKLINE>
+    No papers found.
+    """
+    lines = [f"# Elicit paper search: {query}", ""]
+    if not papers:
+        lines.append("No papers found.")
+        return "\n".join(lines)
+    lines += [f"{len(papers)} papers, in Elicit's relevance order. No synthesis.", ""]
+    for i, paper in enumerate(papers, 1):
+        lines.append(f"## {i}. {paper['title']}")
+        lines.append("")
+        meta = [", ".join((paper.get("authors") or [])[:3])]
+        if paper.get("year"):
+            meta.append(str(paper["year"]))
+        if paper.get("venue"):
+            meta.append(f"*{paper['venue']}*")
+        if paper.get("studyTypeTags"):
+            meta.append(", ".join(paper["studyTypeTags"]))
+        lines.append(" · ".join(m for m in meta if m))
+        ids = []
+        if paper.get("doi"):
+            ids.append(f"DOI: [{paper['doi']}](https://doi.org/{paper['doi']})")
+        if paper.get("pmid"):
+            ids.append(f"PMID: [{paper['pmid']}](https://pubmed.ncbi.nlm.nih.gov/{paper['pmid']}/)")
+        if not ids and paper.get("urls"):
+            ids.append(paper["urls"][0])
+        if ids:
+            lines += ["", " · ".join(ids)]
+        if paper.get("abstract"):
+            lines += ["", f"> {paper['abstract']}"]
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def format_report(result: dict[str, Any], references: list[str]) -> str:
+    """Assemble a report's title, abstract, body and references as markdown.
+
+    Elicit's body starts at its own top-level sections (``# Results``) and
+    carries anchors to its extraction cells, which are stripped. Inline
+    citations stay as Elicit writes them, ``[Author et al., 2017]``.
+
+    >>> print(format_report(
+    ...     {"title": "PCSK9", "abstract": "LOF lowers LDL.",
+    ...      "reportBody": "# Results\\n\\n| Study | n |\\n|--|--|\\n| Kent | 9{ab12cd34ef56ab78_3} |"},
+    ...     ["Kent, S. (2017). PCSK9. https://doi.org/10.1161/x"]))
+    # PCSK9
+    <BLANKLINE>
+    LOF lowers LDL.
+    <BLANKLINE>
+    # Results
+    <BLANKLINE>
+    | Study | n |
+    |--|--|
+    | Kent | 9 |
+    <BLANKLINE>
+    ## References
+    <BLANKLINE>
+    1. Kent, S. (2017). PCSK9. https://doi.org/10.1161/x
+    """
+    parts = [f"# {result['title']}"]
+    if result.get("abstract"):
+        parts.append(result["abstract"].strip())
+    parts.append(_CELL_ANCHOR.sub("", result["reportBody"]).strip())
+    if references:
+        parts.append(
+            "## References\n\n"
+            + "\n".join(f"{i}. {ref}" for i, ref in enumerate(references, 1))
+        )
+    return "\n\n".join(parts) + "\n"
+
+
+def parse_reference_list(text: str) -> list[str]:
+    """Split Elicit's APA reference export into one entry per reference.
+
+    Entries are separated by blank lines or sit one per line; a leading number
+    is dropped, since the citation list numbers entries itself.
+
+    >>> parse_reference_list("Smith, A. (2020). One. J.\\n\\n[2] Jones, B. (2021). Two. K.\\n")
+    ['Smith, A. (2020). One. J.', 'Jones, B. (2021). Two. K.']
+    >>> parse_reference_list("")
+    []
+    """
+    blocks = re.split(r"\n\s*\n", text.strip()) if "\n\n" in text.strip() else text.strip().splitlines()
+    entries = [" ".join(block.split()) for block in blocks]
+    return [_REFERENCE_NUMBER.sub("", entry) for entry in entries if entry]

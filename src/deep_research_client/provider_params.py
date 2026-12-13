@@ -316,6 +316,89 @@ class ConsensusParams(BaseProviderParams):
     )
 
 
+class ElicitParams(BaseProviderParams):
+    """Parameters for the Elicit provider.
+
+    The model picks the Elicit endpoint: the default ``report`` runs an
+    asynchronous research report (``POST /sessions/reports``, then polling);
+    ``search`` makes one synchronous paper search (``POST /search/papers``) and
+    lists the papers. Report parameters are ignored by search and vice versa.
+
+    >>> ElicitParams().max_search_papers
+    50
+    >>> ElicitParams(model="search", type_tags="RCT, Systematic Review").type_tags
+    ['RCT', 'Systematic Review']
+    """
+
+    max_search_papers: int = Field(
+        default=50,
+        ge=1,
+        description="Report mode: papers the report gathers in its search stage (Elicit default 50)",
+    )
+    max_extract_papers: int = Field(
+        default=10,
+        ge=1,
+        description="Report mode: papers the report reads in full and extracts from (Elicit default 10)",
+    )
+    poll_interval: int = Field(
+        default=30,
+        ge=10,
+        le=300,
+        description="Report mode: seconds between status checks (Elicit asks for 30-60)",
+    )
+    session_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "Report mode: collect an existing report session instead of starting one, "
+            "e.g. after a run timed out or was paused for quota"
+        ),
+    )
+    max_results: int = Field(
+        default=20,
+        ge=1,
+        le=10000,
+        description="Search mode: papers to return (plan caps apply: Pro 300, Scale 500)",
+    )
+    corpus: Literal["elicit", "pubmed"] = Field(
+        default="elicit",
+        description="Search mode: corpus to search",
+    )
+    search_mode: Literal["semantic", "keyword"] = Field(
+        default="semantic",
+        description="Search mode: semantic search, or keyword syntax (Lucene for elicit, PubMed for pubmed)",
+    )
+    min_year: Optional[int] = Field(
+        default=None, description="Search mode: earliest publication year"
+    )
+    max_year: Optional[int] = Field(
+        default=None, description="Search mode: latest publication year"
+    )
+    type_tags: List[
+        Literal["Review", "Meta-Analysis", "Systematic Review", "RCT", "Longitudinal"]
+    ] = Field(
+        default_factory=list,
+        description="Search mode: keep only papers with these study types",
+    )
+
+    @model_validator(mode="after")
+    def _filters_need_semantic_search(self) -> "ElicitParams":
+        """Refuse filters with keyword search, which Elicit rejects with a 400.
+
+        >>> ElicitParams(search_mode="keyword", min_year=2020)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+        ...
+        pydantic_core._pydantic_core.ValidationError: 1 validation error for ElicitParams
+          Value error, min_year, max_year and type_tags need search_mode=semantic: ...
+        """
+        has_filters = self.min_year is not None or self.max_year is not None or self.type_tags
+        if self.search_mode == "keyword" and has_filters:
+            raise ValueError(
+                "min_year, max_year and type_tags need search_mode=semantic: "
+                "Elicit does not take filters with keyword search"
+            )
+        return self
+
+
 class MockParams(BaseProviderParams):
     """Parameters specific to Mock provider for testing."""
 
@@ -1211,6 +1294,7 @@ PROVIDER_PARAMS_REGISTRY: dict[str, Type[BaseProviderParams]] = {
     "falcon": FalconParams,
     "asta": AstaParams,
     "consensus": ConsensusParams,
+    "elicit": ElicitParams,
     "mock": MockParams,
     "cyberian": CyberianParams,
     "openscientist": OpenScientistParams,

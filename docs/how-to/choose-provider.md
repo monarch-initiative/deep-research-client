@@ -11,6 +11,8 @@ This guide helps you select the right provider for your research needs.
 | Comprehensive report | OpenAI (o3) | `--provider openai` |
 | Scientific literature | Edison | `--provider edison` |
 | Academic papers only | Consensus | `--provider consensus` |
+| Literature review with full-text extraction | Elicit | `--provider elicit` |
+| Paper list with study-type filters | Elicit (search) | `--provider elicit --model search` |
 
 ## Provider Comparison
 
@@ -84,6 +86,30 @@ Strengths:
 - Only peer-reviewed sources
 - Evidence-based summaries
 - Good for scientific claims
+
+### Elicit
+
+Best for: **A literature review that reads the papers in full**
+
+```bash
+deep-research-client research "Does PCSK9 loss of function lower LDL cholesterol in humans?" \
+  --provider elicit
+
+# Just the papers, filtered by study type
+deep-research-client research "SGLT2 inhibitors HFpEF hospitalisation" \
+  --provider elicit --model search --param type_tags=RCT,Meta-Analysis
+```
+
+Strengths:
+
+- Extracts data from full texts into study tables
+- References with DOIs
+- `--model search` gives a fast, filterable paper list (Elicit corpus or PubMed)
+
+Trade-offs:
+
+- Needs an Elicit Pro plan or above
+- A report takes 5-15 minutes and uses plan quota
 
 ## Budget Considerations
 
@@ -161,7 +187,7 @@ providers would make those records wrong. So you have to ask for it.
 which is a fixed sequence filtered down to whichever you have configured — not
 a preference ranking, and not dependent on how your environment is set up:
 
-    openai, falcon, asta, perplexity, openrouter, consensus, openscientist, cyberian, biomni, tooluniverse, claude_code, antigravity, rss_agent, toxindex
+    openai, falcon, asta, perplexity, openrouter, consensus, elicit, openscientist, cyberian, biomni, tooluniverse, claude_code, antigravity, rss_agent, toxindex
 
 Most candidates are a paid account, and `biomni` is not: it is a local agent
 that executes generated code and may pull down a multi-gigabyte data lake the

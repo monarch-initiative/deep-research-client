@@ -12,6 +12,7 @@ Complete reference for all supported research providers.
 | Edison | `EDISON_API_KEY` + `edison` extra | Scientific literature | Slow |
 | Asta | `ASTA_API_KEY` | Semantic Scholar-scale literature retrieval + snippets | Fast |
 | Consensus | `CONSENSUS_API_KEY` | Academic papers | Fast |
+| Elicit | `ELICIT_API_KEY` (Pro plan or above) | Literature report with full-text extraction; paper search | Slow (report), Fast (search) |
 | OpenScientist | `OPENSCIENTIST_API_KEY` | Autonomous research, PMID citations | Very slow |
 | Cyberian | (local agents) | Agent-based, thorough | Very slow |
 | Claude Code | (local `claude` CLI) | Agentic web research, no API key | Slow |
@@ -67,6 +68,7 @@ and the value is recorded in the report's `provider_config.timeout`.
 | Edison (Falcon) | How long to wait for the task before cancelling it (`EdisonTaskTimeoutError`) | 2400 s |
 | Asta | Read timeout on each HTTP request | 180 s |
 | Consensus | Read timeout on each HTTP request | 600 s |
+| Elicit | How long a report may take, polling included, before the run stops waiting (the session keeps running in Elicit; `--param session_id=` collects it later). For `--model search`, the timeout on the one search request | 1800 s (report), 60 s (search) |
 | OpenScientist | How long to wait for the job before cancelling it. The `timeout` provider parameter overrides the config timeout, so passing both `--timeout` and `--param timeout=` is rejected | 3600 s |
 | Cyberian | How long cyberian waits for the agent to finish each workflow task | 1800 s |
 | Claude Code | How long the whole `claude` run may take before it is killed | 1800 s |
@@ -416,6 +418,99 @@ Note: Requires application approval.
 - **Cost**: Low
 - **Speed**: Seconds
 - **Capabilities**: Academic papers only, evidence-based summaries
+
+---
+
+## Elicit
+
+[Elicit](https://elicit.com) searches its paper corpus (or PubMed), screens
+and reads the most relevant papers in full, extracts data from them, and writes
+a cited report. The provider calls Elicit's API v2
+([docs](https://docs.elicit.com/)) with an API key; there is no browser
+sign-in.
+
+### Setup
+
+```bash
+export ELICIT_API_KEY="elk_live_..."   # create one at https://elicit.com/settings
+```
+
+API access needs an Elicit **Pro** plan or above; Basic and Plus keys get 403.
+
+### Models
+
+The model picks the endpoint:
+
+| Model | Aliases | Endpoint | Description |
+|-------|---------|----------|-------------|
+| `Elicit Research Report` (default) | report, elicit, elicit-report | `POST /sessions/reports`, then `GET /sessions/reports/{id}` | Asynchronous report: search, screening, full-text extraction, cited write-up. Usually 5-15 minutes |
+| `Elicit Paper Search` | search, papers, elicit-search | `POST /search/papers` | One synchronous search; lists papers with abstracts, DOI and PMID links. No synthesis |
+
+```bash
+# A research report
+deep-research-client research "Does PCSK9 loss of function lower LDL cholesterol in humans?" \
+  --provider elicit --param max_search_papers=20 --param max_extract_papers=5
+
+# A paper list, RCTs since 2020, from PubMed
+deep-research-client research "SGLT2 inhibitors HFpEF hospitalisation" \
+  --provider elicit --model search \
+  --param corpus=pubmed --param type_tags=RCT --param min_year=2020 --param max_results=30
+```
+
+### Parameters
+
+| Parameter | Applies to | Default | Meaning |
+|-----------|------------|---------|---------|
+| `max_search_papers` | report | 50 | Papers the report gathers in its search stage |
+| `max_extract_papers` | report | 10 | Papers the report reads in full and extracts data from |
+| `poll_interval` | report | 30 | Seconds between status checks (10-300; Elicit asks for 30-60) |
+| `session_id` | report | unset | Collect an existing report session instead of starting one |
+| `max_results` | search | 20 | Papers to return (plan caps: Pro 300, Scale 500) |
+| `corpus` | search | `elicit` | `elicit` or `pubmed` |
+| `search_mode` | search | `semantic` | `semantic`, or `keyword` (Lucene syntax for `elicit`, PubMed syntax for `pubmed`) |
+| `min_year`, `max_year` | search | unset | Publication year bounds |
+| `type_tags` | search | unset | Any of `Review`, `Meta-Analysis`, `Systematic Review`, `RCT`, `Longitudinal` |
+
+Elicit rejects filters (`min_year`, `max_year`, `type_tags`) with keyword
+search, and so does the parameter model.
+
+### Output
+
+A report run returns Elicit's title, abstract and report body. The body
+includes tables of the included studies and inline citations of the form
+`[Author et al., 2017]`. Elicit's internal anchors to its extraction cells are
+stripped. References come from the session's APA export (`txtUrl`), one per
+citation, each with its DOI URL where Elicit has one. Elicit's report API does
+not return PMIDs. The report records the session as `provider_job_id`, and the
+Elicit page for it as `provider_job_url`. That page is private to the key's
+owner.
+
+A search run lists papers in Elicit's relevance order, with authors, year,
+venue, study-type tags, DOI and PubMed links, and the abstract. Each paper is
+one citation.
+
+### Failures
+
+| Elicit says | Raised as |
+|-------------|-----------|
+| 401, or 403 (plan has no API access) | `ProviderAuthError` |
+| 402 (`credits_exhausted` / `spend_limit_reached`) | `ProviderQuotaError`, with Elicit's `resetsAt` |
+| Session `pausedForInsufficientQuota` | `ProviderQuotaError` naming the session; resume it in Elicit, then `--param session_id=` |
+| Session `failed` | `ProviderError` with Elicit's `error.code` and message |
+| 429 | `ProviderRateLimitError` (Elicit allows 100 requests a minute per IP, and blocks for 5 minutes after) |
+| Report still running at the deadline | `ProviderTimeoutError` naming `--param session_id=<id>` |
+
+Creating a report is not idempotent, so a failed create is not retried.
+`deep-research-client providers --check` reads `GET /usage` and reports the
+share of the plan's usage already spent.
+
+### Characteristics
+
+- **Cost**: Elicit's Pro plan or above; each report uses plan quota. Elicit
+  does not publish a per-call price, and `GET /usage` gives only the percentage
+  used. Paper search is cheap.
+- **Speed**: Reports take minutes (5-15 is typical); search takes seconds
+- **Capabilities**: Academic literature only, full-text data extraction, cited synthesis
 
 ---
 

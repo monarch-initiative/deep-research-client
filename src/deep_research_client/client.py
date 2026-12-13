@@ -67,6 +67,7 @@ PROVIDER_CLASS_PATHS: dict[str, tuple[str, str]] = {
     "asta": ("deep_research_client.providers.asta", "AstaProvider"),
     "perplexity": ("deep_research_client.providers.perplexity", "PerplexityProvider"),
     "consensus": ("deep_research_client.providers.consensus", "ConsensusProvider"),
+    "elicit": ("deep_research_client.providers.elicit", "ElicitProvider"),
     "cyberian": ("deep_research_client.providers.cyberian", "CyberianProvider"),
     "openscientist": ("deep_research_client.providers.openscientist", "OpenScientistProvider"),
     "claude_code": ("deep_research_client.providers.claude_code", "ClaudeCodeProvider"),
@@ -210,6 +211,12 @@ class DeepResearchClient:
                 enabled=True
             )
             self.registry.register(self._create_provider("consensus", config))
+
+        # Elicit provider - research reports and paper search (Pro plan or above)
+        elicit_key = os.getenv("ELICIT_API_KEY")
+        if elicit_key:
+            config = ProviderConfig(name="elicit", api_key=elicit_key, enabled=True)
+            self.registry.register(self._create_provider("elicit", config))
 
         # OpenScientist provider
         openscientist_key = os.getenv("OPENSCIENTIST_API_KEY")

@@ -103,7 +103,7 @@ deep-research-client research "SGLT2 inhibitors HFpEF hospitalisation" \
 Strengths:
 
 - Extracts data from full texts into study tables
-- References with DOIs
+- Reads 40 papers in full by default (up to 80), and cites them by PMID, with the DOI alongside
 - `--model search` gives a fast, filterable paper list (Elicit corpus or PubMed)
 
 Trade-offs:

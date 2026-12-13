@@ -1105,7 +1105,7 @@ deep-research-client research "AI trends" --provider openai --model o4-mini
 | **OpenRouter** | any other model ID | – | varies | varies | varies | Any model, with OpenRouter's web search added |
 | **Edison** | `Edison Scientific Literature` | falcon, edison, eds, science | 💰💰💰 | 🐌 | - | Scientific literature focus |
 | **Consensus** | `Consensus Academic Search` | consensus, academic, papers, c | 💰 | ⚡ | - | Peer-reviewed papers only |
-| **Elicit** | `Elicit Research Report` | report, elicit, elicit-report | 💰💰 | 🐌 | - | Report with full-text extraction (5-15 min) |
+| **Elicit** | `Elicit Research Report` | report, elicit, elicit-report | 💰💰 | 🐌 | - | Report with full-text extraction (40 papers by default); PMID-first citations |
 | **Elicit** | `Elicit Paper Search` | search, papers, elicit-search | 💰 | ⚡ | - | Filterable paper list, no synthesis |
 
 **Cost Legend:** 💰 = Low, 💰💰 = Medium, 💰💰💰 = High, 💰💰💰💰 = Very High

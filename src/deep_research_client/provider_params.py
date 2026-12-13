@@ -316,6 +316,13 @@ class ConsensusParams(BaseProviderParams):
     )
 
 
+#: Papers an Elicit report searches and extracts from by default. Elicit's own
+#: defaults (50 and 10) left every report in the dismech trial citing exactly 10
+#: papers; its schema allows up to 1000 and 80.
+ELICIT_DEFAULT_SEARCH_PAPERS = 500
+ELICIT_DEFAULT_EXTRACT_PAPERS = 40
+
+
 class ElicitParams(BaseProviderParams):
     """Parameters for the Elicit provider.
 
@@ -325,20 +332,41 @@ class ElicitParams(BaseProviderParams):
     lists the papers. Report parameters are ignored by search and vice versa.
 
     >>> ElicitParams().max_search_papers
-    50
+    500
+    >>> ElicitParams(max_extract_papers=81)  # doctest: +ELLIPSIS
+    Traceback (most recent call last):
+    ...
+    pydantic_core._pydantic_core.ValidationError: 1 validation error for ElicitParams
+    max_extract_papers
+      Input should be less than or equal to 80 ...
     >>> ElicitParams(model="search", type_tags="RCT, Systematic Review").type_tags
     ['RCT', 'Systematic Review']
     """
 
     max_search_papers: int = Field(
-        default=50,
+        default=ELICIT_DEFAULT_SEARCH_PAPERS,
         ge=1,
-        description="Report mode: papers the report gathers in its search stage (Elicit default 50)",
+        le=1000,
+        description=(
+            "Report mode: papers the report gathers in its search stage "
+            f"(Elicit allows 1-1000; Elicit's own default is 50, ours {ELICIT_DEFAULT_SEARCH_PAPERS})"
+        ),
     )
     max_extract_papers: int = Field(
-        default=10,
+        default=ELICIT_DEFAULT_EXTRACT_PAPERS,
         ge=1,
-        description="Report mode: papers the report reads in full and extracts from (Elicit default 10)",
+        le=80,
+        description=(
+            "Report mode: papers the report reads in full, extracts from and cites "
+            f"(Elicit allows 1-80; Elicit's own default is 10, ours {ELICIT_DEFAULT_EXTRACT_PAPERS})"
+        ),
+    )
+    map_pubmed_ids: bool = Field(
+        default=True,
+        description=(
+            "Look up PMIDs and PMCIDs for cited DOIs (NCBI ID converter, then Europe PMC), "
+            "so citations lead with a PMID"
+        ),
     )
     poll_interval: int = Field(
         default=30,

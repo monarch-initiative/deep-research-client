@@ -27,9 +27,14 @@ from deep_research_client.exceptions import (
 )
 from deep_research_client.model_cards import ELICIT_REPORT_MODEL, ELICIT_SEARCH_MODEL
 from deep_research_client.models import ProviderConfig
-from deep_research_client.provider_params import ElicitParams
+from deep_research_client.provider_params import (
+    ELICIT_DEFAULT_EXTRACT_PAPERS,
+    ELICIT_DEFAULT_SEARCH_PAPERS,
+    ElicitParams,
+)
 from deep_research_client.providers import elicit as elicit_module
 from deep_research_client.providers.elicit import ElicitProvider
+from deep_research_client.validation.extraction import extract_references
 
 SESSION_ID = "5a732375-3e3d-4a13-99a7-6dc541aa0cc7"
 EXPORT_URL = "https://exports.example/report.txt?sig=abc"
@@ -51,6 +56,9 @@ PAPER = {
     "fullTextUrl": None,
 }
 
+#: A real DOI that ends in "<"; Elicit's export writes it percent-encoded.
+ANGLE_DOI = "10.1097/01.bor.0000129718.13939.81<"
+
 REFERENCES_TXT = (
     "Zhenze Zhao, Yetsa A. Tuakli-Wosornu, & H. Hobbs. (2006).\n"
     "Molecular characterization of loss-of-function mutations in PCSK9.\n"
@@ -58,7 +66,32 @@ REFERENCES_TXT = (
     "\n"
     "J. Cohen, A. Pertsemlidis, & H. Hobbs. (2005). Low LDL cholesterol in\n"
     "individuals of African descent. Nature Genetics. https://doi.org/10.1038/ng1509\n"
+    "\n"
+    "A. P. Anandarajah, & C. Ritchlin. (2004). Pathogenesis of psoriatic arthritis.\n"
+    "Current Opinion in Rheumatology. https://doi.org/10.1097/01.bor.0000129718.13939.81%3C\n"
 )
+
+#: NCBI's ID converter knows only the PMC-deposited paper.
+IDCONV_RESPONSE = {"status": "ok", "records": [
+    {"doi": "10.1086/507488", "pmcid": "PMC1559546", "pmid": 16909389,
+     "requested-id": "10.1086/507488"},
+    {"doi": "10.1038/ng1509", "status": "error", "errmsg": "Identifier not found in PMC"},
+    {"doi": ANGLE_DOI, "status": "error", "errmsg": "Identifier not found in PMC"},
+]}
+
+#: Europe PMC finds one of the other two, and not the third.
+EUROPE_PMC_RESPONSE = {"hitCount": 1, "resultList": {"result": [
+    {"id": "15201594", "source": "MED", "pmid": "15201594", "doi": ANGLE_DOI},
+]}}
+
+
+def _lookup_response(request: httpx.Request) -> httpx.Response | None:
+    """Answer an NCBI or Europe PMC lookup, or None for any other request."""
+    if request.url.host == "pmc.ncbi.nlm.nih.gov":
+        return httpx.Response(200, json=IDCONV_RESPONSE)
+    if request.url.host == "www.ebi.ac.uk":
+        return httpx.Response(200, json=EUROPE_PMC_RESPONSE)
+    return None
 
 
 def _session(status: str, **extra) -> dict:
@@ -136,6 +169,9 @@ def _report_handler(statuses: list[dict]) -> Callable[[httpx.Request], httpx.Res
     polls = iter(statuses)
 
     def handler(request: httpx.Request) -> httpx.Response:
+        lookup = _lookup_response(request)
+        if lookup is not None:
+            return lookup
         if request.url.host == "exports.example":
             return httpx.Response(200, text=REFERENCES_TXT)
         if request.method == "POST" and request.url.path == "/api/v2/sessions/reports":
@@ -207,7 +243,7 @@ def test_search_formats_papers_and_citations(fake_http):
     assert result.citations == [
         "Akshay Maharaj, Sajay Bidhesi (2025). The Effects of SGLT2 Inhibitors on "
         "Cardiovascular Outcomes in Heart Failure. Cureus. "
-        "DOI: 10.7759/cureus.98140. PMID: 41477427"
+        "PMID:41477427. DOI: https://doi.org/10.7759/cureus.98140"
     ]
     assert result.model == ELICIT_SEARCH_MODEL
 
@@ -262,8 +298,7 @@ def test_report_creates_polls_and_fetches(fake_http):
         "maxExtractPapers": 4,
     }
     assert [r.url.params.get("include") for r in seen[1:4]] == [None, None, "reportBody"]
-    export = seen[-1]
-    assert export.url.host == "exports.example"
+    (export,) = [r for r in seen if r.url.host == "exports.example"]
     assert "Authorization" not in export.headers
 
     assert result.markdown.startswith("# PCSK9 loss of function\n\nPCSK9 LOF variants")
@@ -272,12 +307,17 @@ def test_report_creates_polls_and_fetches(fake_http):
     assert "[Zhenze Zhao et al., 2006]" in result.markdown
     assert "## References" in result.markdown
     assert result.citations == [
-        "Zhenze Zhao, Yetsa A. Tuakli-Wosornu, & H. Hobbs. (2006). Molecular "
+        "PMID:16909389 Zhenze Zhao, Yetsa A. Tuakli-Wosornu, & H. Hobbs. (2006). Molecular "
         "characterization of loss-of-function mutations in PCSK9. American Journal "
-        "of Human Genetics. https://doi.org/10.1086/507488",
+        "of Human Genetics. https://doi.org/10.1086/507488 PMCID:PMC1559546",
         "J. Cohen, A. Pertsemlidis, & H. Hobbs. (2005). Low LDL cholesterol in "
         "individuals of African descent. Nature Genetics. https://doi.org/10.1038/ng1509",
+        "PMID:15201594 A. P. Anandarajah, & C. Ritchlin. (2004). Pathogenesis of psoriatic "
+        "arthritis. Current Opinion in Rheumatology. "
+        "https://doi.org/10.1097/01.bor.0000129718.13939.81%3C",
     ]
+    assert result.run_metadata["references_with_pmid"] == 2
+    assert result.run_metadata["reference_count"] == 3
     assert result.provider_job_id == SESSION_ID
     assert result.provider_job_url == f"https://elicit.com/review/{SESSION_ID}"
     assert result.run_metadata["session_id"] == SESSION_ID
@@ -308,8 +348,94 @@ def test_report_waits_for_reference_export(fake_http):
         return httpx.Response(200, json=_session("completed"))
 
     fake_http(handler)
-    result = asyncio.run(_provider(session_id=SESSION_ID).research("q"))
-    assert len(result.citations) == 2
+    result = asyncio.run(_provider(session_id=SESSION_ID, map_pubmed_ids=False).research("q"))
+    assert len(result.citations) == 3
+
+
+def test_report_defaults_ask_for_many_papers(fake_http):
+    """Without params, a report asks Elicit for far more than its 50/10 defaults."""
+    seen = fake_http(_report_handler([_session("completed")]))
+    asyncio.run(_provider().research("q"))
+    assert json.loads(seen[0].content) == {
+        "researchQuestion": "q",
+        "maxSearchPapers": ELICIT_DEFAULT_SEARCH_PAPERS,
+        "maxExtractPapers": ELICIT_DEFAULT_EXTRACT_PAPERS,
+    }
+    assert (ELICIT_DEFAULT_SEARCH_PAPERS, ELICIT_DEFAULT_EXTRACT_PAPERS) > (50, 10)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("max_search_papers", 1001), ("max_extract_papers", 81), ("max_extract_papers", 0)],
+)
+def test_paper_counts_outside_elicits_bounds_are_refused(field, value):
+    """Counts Elicit would reject with a 400 fail before any request."""
+    with pytest.raises(ValueError, match=field):
+        ElicitParams(**{field: value})
+
+
+def test_cited_dois_resolve_through_reference_extraction(fake_http):
+    """The DOI a validator reads back from a citation is the registered one.
+
+    A DOI ending in "<" is written as %3C in the URL; extraction must decode it,
+    or validation looks up an identifier that does not exist.
+    """
+    fake_http(_report_handler([_session("completed")]))
+    result = asyncio.run(_provider().research("q"))
+    found = {ref.normalized_id for ref in extract_references(result.markdown, result.citations)}
+    assert f"DOI:{ANGLE_DOI}" in found
+    assert "PMID:15201594" in found
+    assert not any("%3C" in ref for ref in found)
+
+
+def test_pubmed_lookup_can_be_turned_off(fake_http):
+    """With map_pubmed_ids=false, no request leaves for NCBI or Europe PMC."""
+    seen = fake_http(_report_handler([_session("completed")]))
+    result = asyncio.run(_provider(map_pubmed_ids=False).research("q"))
+    assert {r.url.host for r in seen} == {"elicit.com", "exports.example"}
+    assert not any(c.startswith("PMID:") for c in result.citations)
+
+
+def test_pubmed_lookup_never_carries_the_elicit_key(fake_http):
+    """The Elicit key goes to Elicit only."""
+    seen = fake_http(_report_handler([_session("completed")]))
+    asyncio.run(_provider().research("q"))
+    lookups = [r for r in seen if r.url.host in ("pmc.ncbi.nlm.nih.gov", "www.ebi.ac.uk")]
+    assert lookups
+    assert all("Authorization" not in r.headers for r in lookups)
+
+
+def test_unreachable_lookup_services_keep_doi_citations(fake_http):
+    """When NCBI and Europe PMC are down, the report still comes back, DOI-cited."""
+    report = _report_handler([_session("completed")])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pmc.ncbi.nlm.nih.gov":
+            raise httpx.ConnectError("down")
+        if request.url.host == "www.ebi.ac.uk":
+            return httpx.Response(503, text="maintenance")
+        return report(request)
+
+    fake_http(handler)
+    result = asyncio.run(_provider().research("q"))
+    assert len(result.citations) == 3
+    assert all("https://doi.org/" in c and not c.startswith("PMID:") for c in result.citations)
+
+
+def test_search_maps_missing_pmids(fake_http):
+    """A search paper with a DOI but no PMID gets one from the lookup."""
+    paper = {**PAPER, "pmid": None, "doi": ANGLE_DOI}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _lookup_response(request) or httpx.Response(
+            200, json={"papers": [paper], "warnings": []}
+        )
+
+    fake_http(handler)
+    result = asyncio.run(_provider("search").research("q"))
+    assert "PMID:15201594" in result.citations[0]
+    assert "https://doi.org/10.1097/01.bor.0000129718.13939.81%3C" in result.citations[0]
+    assert result.run_metadata["papers_with_pmid"] == 1
 
 
 def test_failed_report_raises_with_elicit_error(fake_http):

@@ -575,7 +575,7 @@ def create_elicit_model_cards() -> ProviderModelCards:
         limitations=[
             "Academic literature only",
             "Typically 5-15 minutes per report",
-            "References come from Elicit's APA export, not inline metadata",
+            "Elicit cites by DOI only; PMIDs are looked up afterwards and some DOIs have none",
         ],
     )
     search = ModelCard(

@@ -15,14 +15,17 @@ minute per IP and asks for report polling every 30-60 seconds.
 """
 
 import asyncio
+import dataclasses
 import logging
 import re
 import time
-from typing import Any, Optional
+from dataclasses import dataclass
+from typing import Any, Iterable, Optional
 
 import httpx
 
 from . import ResearchProvider
+from ..article_ids import ArticleIds, doi_from_url, doi_url, map_dois
 from ..exceptions import (
     MAX_DETAIL_CHARS,
     ProviderError,
@@ -55,9 +58,6 @@ ELICIT_DEFAULT_TIMEOUT = 1800
 #: above, not by this.
 _REQUEST_TIMEOUT = 60.0
 
-#: Report statuses that end polling.
-_SETTLED_STATUSES = {"completed", "failed", "pausedForInsufficientQuota"}
-
 #: Times to re-read a completed report whose reference export is still being
 #: generated, and the wait between reads. Elicit asks for at least 60 s.
 _EXPORT_RETRIES = 3
@@ -75,6 +75,54 @@ _CELL_ANCHOR = re.compile(r"\{[0-9a-f]{16,}_\d+\}")
 #: A leading "[n] " or "n. " on a reference line, which the citation list
 #: numbers itself.
 _REFERENCE_NUMBER = re.compile(r"^\s*(?:\[\d+\]|\d+\.)\s+")
+
+#: The doi.org URL that ends an APA reference, as Elicit's export writes it.
+_TRAILING_DOI_URL = re.compile(r"\s*(https?://(?:dx\.)?doi\.org/\S+)$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Reference:
+    """One entry of a report's reference list.
+
+    Attributes:
+        text: The APA reference, without its DOI URL.
+        doi: The DOI as registered (decoded), if the entry has one.
+        pmid: PubMed ID, when the DOI maps to one.
+        pmcid: PMC accession, when the DOI maps to one.
+    """
+
+    text: str
+    doi: Optional[str] = None
+    pmid: Optional[str] = None
+    pmcid: Optional[str] = None
+
+    def citation(self) -> str:
+        """Render the entry as a citation line: PMID first, DOI kept alongside.
+
+        >>> Reference("Anandarajah, A. (2004). Pathogenesis of psoriatic arthritis.",
+        ...           doi="10.1097/01.bor.0000129718.13939.81<", pmid="15201594").citation()
+        'PMID:15201594 Anandarajah, A. (2004). Pathogenesis of psoriatic arthritis. https://doi.org/10.1097/01.bor.0000129718.13939.81%3C'
+        >>> Reference("Kent, S. (2017). PCSK9.", doi="10.1161/x", pmid="28283",
+        ...           pmcid="PMC5").citation()
+        'PMID:28283 Kent, S. (2017). PCSK9. https://doi.org/10.1161/x PMCID:PMC5'
+        >>> Reference("No identifiers (1999). Book.").citation()
+        'No identifiers (1999). Book.'
+        """
+        parts = [f"PMID:{self.pmid}"] if self.pmid else []
+        parts.append(self.text)
+        if self.doi:
+            parts.append(doi_url(self.doi))
+        if self.pmcid:
+            parts.append(f"PMCID:{self.pmcid}")
+        return " ".join(parts)
+
+    def with_ids(self, ids: Optional[ArticleIds]) -> "Reference":
+        """Return a copy carrying the PMID and PMCID found for its DOI."""
+        if ids is None:
+            return self
+        return dataclasses.replace(
+            self, pmid=self.pmid or ids.pmid, pmcid=self.pmcid or ids.pmcid
+        )
 
 
 class ElicitProvider(ResearchProvider):
@@ -246,14 +294,33 @@ class ElicitProvider(ResearchProvider):
         for warning in data.get("warnings") or []:
             logger.warning("Elicit search warning: %s", warning.get("message"))
         logger.info("Elicit search returned %d papers", len(papers))
+        found = await self._lookup_pubmed_ids(
+            paper["doi"] for paper in papers if paper.get("doi") and not paper.get("pmid")
+        )
+        papers = [_paper_with_ids(paper, found) for paper in papers]
         return ResearchResult(
             markdown=format_search_report(query, papers),
             citations=[format_paper_citation(paper) for paper in papers],
             provider=self.name,
             query=query,
             model=self.model,
-            run_metadata={"corpus": self.params.corpus, "paper_count": len(papers)},
+            run_metadata={
+                "corpus": self.params.corpus,
+                "paper_count": len(papers),
+                "papers_with_pmid": sum(1 for paper in papers if paper.get("pmid")),
+            },
         )
+
+    async def _lookup_pubmed_ids(self, dois: Iterable[str]) -> dict[str, ArticleIds]:
+        """Map DOIs to PMIDs and PMCIDs, unless ``map_pubmed_ids`` is off.
+
+        A separate client, so the Elicit key never goes to NCBI or Europe PMC.
+        """
+        wanted = list(dois)
+        if not wanted or not self.params.map_pubmed_ids:
+            return {}
+        async with httpx.AsyncClient() as plain:
+            return await map_dois(plain, wanted)
 
     # -- research report ------------------------------------------------------
 
@@ -265,16 +332,22 @@ class ElicitProvider(ResearchProvider):
             await self._wait_for_report(client, session_id, deadline)
             session = await self._fetch_report(client, session_id, deadline)
             references = await self._fetch_references(client, session)
+        found = await self._lookup_pubmed_ids(ref.doi for ref in references if ref.doi)
+        references = [
+            ref.with_ids(found.get(ref.doi.lower()) if ref.doi else None) for ref in references
+        ]
+        citations = [ref.citation() for ref in references]
 
         result = session["result"]
-        markdown = format_report(result, references)
+        markdown = format_report(result, citations)
+        with_pmid = sum(1 for ref in references if ref.pmid)
         logger.info(
-            "Elicit report %s complete: %d chars, %d references",
-            session_id, len(markdown), len(references),
+            "Elicit report %s complete: %d chars, %d references, %d with a PMID",
+            session_id, len(markdown), len(references), with_pmid,
         )
         return ResearchResult(
             markdown=markdown,
-            citations=references,
+            citations=citations,
             provider=self.name,
             query=query,
             model=self.model,
@@ -286,6 +359,9 @@ class ElicitProvider(ResearchProvider):
                 "title": result.get("title"),
                 "max_search_papers": self.params.max_search_papers,
                 "max_extract_papers": self.params.max_extract_papers,
+                "reference_count": len(references),
+                "references_with_doi": sum(1 for ref in references if ref.doi),
+                "references_with_pmid": with_pmid,
             },
         )
 
@@ -417,7 +493,7 @@ class ElicitProvider(ResearchProvider):
 
     async def _fetch_references(
         self, client: httpx.AsyncClient, session: dict[str, Any]
-    ) -> list[str]:
+    ) -> list[Reference]:
         """Download the report's APA reference list, one reference per entry.
 
         The report is already in hand by now, so a failed download returns no
@@ -438,7 +514,7 @@ class ElicitProvider(ResearchProvider):
                 "Elicit reference export returned %d; no references", response.status_code
             )
             return []
-        return parse_reference_list(response.text)
+        return parse_references(response.text)
 
     # -- health ---------------------------------------------------------------
 
@@ -481,7 +557,7 @@ def format_paper_citation(paper: dict[str, Any]) -> str:
     >>> format_paper_citation({"title": "SGLT2 inhibitors in HF", "authors": ["A Smith", "B Jones"],
     ...     "year": 2025, "venue": "Cureus", "doi": "10.7759/cureus.98140", "pmid": "41477427",
     ...     "urls": []})
-    'A Smith, B Jones (2025). SGLT2 inhibitors in HF. Cureus. DOI: 10.7759/cureus.98140. PMID: 41477427'
+    'A Smith, B Jones (2025). SGLT2 inhibitors in HF. Cureus. PMID:41477427. DOI: https://doi.org/10.7759/cureus.98140'
     >>> format_paper_citation({"title": "T", "authors": [], "year": None, "venue": None,
     ...     "doi": None, "pmid": None, "urls": ["https://example.org/t.pdf"]})
     'T. https://example.org/t.pdf'
@@ -494,10 +570,12 @@ def format_paper_citation(paper: dict[str, Any]) -> str:
     if paper.get("venue"):
         parts.append(f"{paper['venue']}.")
     ids = []
-    if paper.get("doi"):
-        ids.append(f"DOI: {paper['doi']}")
     if paper.get("pmid"):
-        ids.append(f"PMID: {paper['pmid']}")
+        ids.append(f"PMID:{paper['pmid']}")
+    if paper.get("doi"):
+        ids.append(f"DOI: {doi_url(paper['doi'])}")
+    if paper.get("pmcid"):
+        ids.append(f"PMCID:{paper['pmcid']}")
     if not ids and paper.get("urls"):
         ids.append(paper["urls"][0])
     parts.append(". ".join(ids))
@@ -529,10 +607,12 @@ def format_search_report(query: str, papers: list[dict[str, Any]]) -> str:
             meta.append(", ".join(paper["studyTypeTags"]))
         lines.append(" · ".join(m for m in meta if m))
         ids = []
-        if paper.get("doi"):
-            ids.append(f"DOI: [{paper['doi']}](https://doi.org/{paper['doi']})")
         if paper.get("pmid"):
             ids.append(f"PMID: [{paper['pmid']}](https://pubmed.ncbi.nlm.nih.gov/{paper['pmid']}/)")
+        if paper.get("doi"):
+            ids.append(f"DOI: {doi_url(paper['doi'])}")
+        if paper.get("pmcid"):
+            ids.append(f"PMCID: {paper['pmcid']}")
         if not ids and paper.get("urls"):
             ids.append(paper["urls"][0])
         if ids:
@@ -580,21 +660,50 @@ def format_report(result: dict[str, Any], references: list[str]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def parse_reference_list(text: str) -> list[str]:
-    """Split Elicit's APA reference export into one entry per reference.
+def parse_references(text: str) -> list[Reference]:
+    """Split Elicit's APA reference export into references, with their DOIs.
 
     Entries are separated by blank lines or sit one per line; a leading number
-    is dropped, since the citation list numbers entries itself.
+    is dropped, since the citation list numbers entries itself. A trailing
+    doi.org URL becomes the entry's DOI, percent-decoded: Elicit writes a DOI
+    ending in ``<`` as ``%3C``, and the identifier is the decoded form.
 
-    >>> parse_reference_list("Smith, A. (2020). One. J.\\n\\n[2] Jones, B. (2021). Two. K.\\n")
+    >>> parse_references("Smith, A. (2020). One. J.\\n\\n[2] Jones, B. (2021). Two. K.\\n")
+    [Reference(text='Smith, A. (2020). One. J.', doi=None, pmid=None, pmcid=None), Reference(text='Jones, B. (2021). Two. K.', doi=None, pmid=None, pmcid=None)]
+    >>> [r.text for r in parse_references("Smith, A. (2020).\\r\\nOne. J.\\r\\n\\r\\nJones, B. (2021). Two. K.")]
     ['Smith, A. (2020). One. J.', 'Jones, B. (2021). Two. K.']
-    >>> parse_reference_list("Smith, A. (2020).\\r\\nOne. J.\\r\\n\\r\\nJones, B. (2021). Two. K.")
-    ['Smith, A. (2020). One. J.', 'Jones, B. (2021). Two. K.']
-    >>> parse_reference_list("")
+    >>> parse_references("Anandarajah. (2004). Pathogenesis of\\npsoriatic arthritis. "
+    ...                  "https://doi.org/10.1097/01.bor.0000129718.13939.81%3C\\n\\nKent. (2017). X.")[0]
+    Reference(text='Anandarajah. (2004). Pathogenesis of psoriatic arthritis.', doi='10.1097/01.bor.0000129718.13939.81<', pmid=None, pmcid=None)
+    >>> parse_references("")
     []
     """
     text = text.replace("\r\n", "\n").strip()
     blank_line = re.compile(r"\n\s*\n")
     blocks = blank_line.split(text) if blank_line.search(text) else text.splitlines()
-    entries = [" ".join(block.split()) for block in blocks]
-    return [_REFERENCE_NUMBER.sub("", entry) for entry in entries if entry]
+    references = []
+    for block in blocks:
+        entry = _REFERENCE_NUMBER.sub("", " ".join(block.split()))
+        if not entry:
+            continue
+        match = _TRAILING_DOI_URL.search(entry)
+        doi = doi_from_url(match.group(1)) if match else None
+        if match and doi:
+            entry = entry[: match.start()].rstrip()
+        references.append(Reference(text=entry, doi=doi))
+    return references
+
+
+def _paper_with_ids(paper: dict[str, Any], found: dict[str, ArticleIds]) -> dict[str, Any]:
+    """Return a search paper with the PMID and PMCID found for its DOI added.
+
+    >>> _paper_with_ids({"doi": "10.1/X", "pmid": None},
+    ...                 {"10.1/x": ArticleIds(doi="10.1/x", pmid="7", pmcid="PMC9")})
+    {'doi': '10.1/X', 'pmid': '7', 'pmcid': 'PMC9'}
+    >>> _paper_with_ids({"doi": None, "pmid": "5"}, {})
+    {'doi': None, 'pmid': '5'}
+    """
+    ids = found.get(paper["doi"].lower()) if paper.get("doi") else None
+    if ids is None:
+        return paper
+    return {**paper, "pmid": paper.get("pmid") or ids.pmid, "pmcid": ids.pmcid}

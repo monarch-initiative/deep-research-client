@@ -461,8 +461,9 @@ deep-research-client research "SGLT2 inhibitors HFpEF hospitalisation" \
 
 | Parameter | Applies to | Default | Meaning |
 |-----------|------------|---------|---------|
-| `max_search_papers` | report | 50 | Papers the report gathers in its search stage |
-| `max_extract_papers` | report | 10 | Papers the report reads in full and extracts data from |
+| `max_search_papers` | report | 500 | Papers the report gathers in its search stage (Elicit allows 1-1000) |
+| `max_extract_papers` | report | 40 | Papers the report reads in full, extracts data from and cites (Elicit allows 1-80) |
+| `map_pubmed_ids` | both | true | Look up a PMID and PMCID for each cited DOI, so citations lead with a PMID |
 | `poll_interval` | report | 30 | Seconds between status checks (10-300; Elicit asks for 30-60) |
 | `session_id` | report | unset | Collect an existing report session instead of starting one |
 | `max_results` | search | 20 | Papers to return (plan caps: Pro 300, Scale 500) |
@@ -474,20 +475,60 @@ deep-research-client research "SGLT2 inhibitors HFpEF hospitalisation" \
 Elicit rejects filters (`min_year`, `max_year`, `type_tags`) with keyword
 search, and so does the parameter model.
 
+#### How many papers a report uses
+
+`max_extract_papers` sets how many papers a report reads in full, extracts
+from, and cites. Elicit's own defaults are 50 searched and 10 extracted. With
+those, every report in the dismech trial (dismech#21338) cited exactly 10
+papers. The provider asks for 500 and 40 instead. Elicit's request schema
+allows `maxSearchPapers` 1-1000 and `maxExtractPapers` 1-80. Its docs state
+neither bound, but a request outside them gets a 400 that names them. The
+documented per-plan caps (Pro 300 results per search request, and the
+systematic-review limits) do not apply to reports. A larger report takes
+longer and uses more of the plan's quota. Lower the counts for a quick
+answer, or raise `max_extract_papers` to 80 for the widest coverage.
+
 ### Output
 
 A report run returns Elicit's title, abstract and report body. The body
 includes tables of the included studies and inline citations of the form
 `[Author et al., 2017]`. Elicit's internal anchors to its extraction cells are
 stripped. References come from the session's APA export (`txtUrl`), one per
-citation, each with its DOI URL where Elicit has one. Elicit's report API does
-not return PMIDs. The report records the session as `provider_job_id`, and the
+citation. The report records the session as `provider_job_id`, and the
 Elicit page for it as `provider_job_url`. That page is private to the key's
 owner.
 
+Elicit gives each reference only as a DOI. The provider looks each DOI up and
+writes the citation PMID-first, with the DOI kept alongside, and the PMCID when
+there is one:
+
+```
+PMID:15201594 A. P. Anandarajah, & C. Ritchlin. (2004). Pathogenesis of psoriatic arthritis. Current Opinion in Rheumatology. https://doi.org/10.1097/01.bor.0000129718.13939.81%3C
+```
+
+The lookup works like this:
+
+- It asks NCBI's PMC ID converter first, 200 DOIs per request.
+- The ID converter knows only articles deposited in PMC, so the DOIs it does
+  not map are then searched in Europe PMC, 20 DOIs per query. Europe PMC
+  covers MEDLINE.
+- A DOI neither service knows keeps its DOI-only citation. So does every DOI
+  when the services cannot be reached: the lookup never fails a report.
+- The Elicit key is not sent to either service.
+- `run_metadata` counts `references_with_doi` and `references_with_pmid`.
+- `--param map_pubmed_ids=false` turns the lookup off.
+
+A DOI is written into a URL percent-encoded, and read back out of one decoded.
+Some real DOIs contain characters a URL cannot carry:
+`10.1097/01.bor.0000129718.13939.81<` ends in `<`, and a link has to write it
+as `%3C`. Reference validation decodes a DOI it reads out of a doi.org (or
+publisher) URL, so it looks up the registered DOI rather than one ending in a
+literal `%3C`.
+
 A search run lists papers in Elicit's relevance order, with authors, year,
 venue, study-type tags, DOI and PubMed links, and the abstract. Each paper is
-one citation.
+one citation. Elicit gives a PMID for many papers itself, and papers without
+one go through the same DOI lookup.
 
 ### Failures
 
